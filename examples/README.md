@@ -7,11 +7,12 @@ One per template the CLI ships (`oxa init`). Each shows sign-in, a paid feature 
 | Example | Shape | App code |
 | --- | --- | --- |
 | [`nextjs`](nextjs) | One Next.js service: route handlers for auth, checkout and the API, a client page. | 114 lines |
-| [`vite-hono`](vite-hono) | Two services: a static Vite front end and a Hono API on another hostname. | 112 lines |
+| [`vite-hono`](vite-hono) | Two services on one hostname: a static Vite front end, and a Hono API under `/api`. | 121 lines |
 
 What the app does, in both:
 
-1. **Sign in.** `/auth/login`, `/auth/callback`, `/auth/logout` are the SDK's handlers.
+1. **Sign in.** `/auth/login`, `/auth/callback`, `/auth/logout` are the SDK's handlers (under
+   `/api` in `vite-hono`, like every route below).
 2. **`/me`** answers who is signed in, whether they hold the `pro` entitlement, and their
    `ai_credits` balance.
 3. **Upgrade.** The button opens `/billing/checkout?product=pro_monthly`.
@@ -21,5 +22,7 @@ What the app does, in both:
 
 To run one on Oxarium: copy it over a fresh `oxa init` of the same template, create a product
 `pro_monthly` that grants `pro` and a ledger `ai_credits` in the dashboard, and deploy. For
-`vite-hono`, set `WEB_ORIGIN` on the API and `VITE_API_URL` on the front end, and give both a
-hostname on the same site (`app.example.com`, `api.example.com`).
+`vite-hono`, route the path `/api` of the web service's hostname to the `api` service; nothing
+else is configured (no CORS, no API address at build time). The example expects the router to
+pass the path on unchanged (`/api/me` reaches the API as `/api/me`). Locally, `vite` proxies
+`/api` to the API on port 8080.

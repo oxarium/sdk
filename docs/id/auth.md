@@ -82,11 +82,15 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
 - **Menyimpan data tentang pengguna** (paket, peran):
   `await ox.users.setAttributes(user.id, { plan: 'pro' })`, dibaca sebagai
   `user.attributes.plan`. Definisikan atributnya di dasbor terlebih dahulu.
-- **Front end dan API di hostname berbeda** (template Vite + Hono): letakkan route di API, buat
-  klien dengan `oxarium({ webOrigins: ['https://app.example.com'] })`, panggil API dengan
-  `credentials: 'include'`, dan berikan route milik API ke tombol:
-  `login({ returnTo: location.href, routes: { login: 'https://api.example.com/auth/login' } })`.
-  Kedua hostname harus berada di situs yang sama (`app.example.com` dan `api.example.com`).
+- **Front end statis dengan layanan API sendiri** (template Vite + Hono): platform meneruskan
+  `/api` pada hostname aplikasi ke API, sehingga browser melihat satu origin. Pasang route di
+  bawah `/api`, beri tahu SDK dengan
+  `oxarium({ routes: { login: '/api/auth/login', callback: '/api/auth/callback', logout: '/api/auth/logout', checkout: '/api/billing/checkout' } })`,
+  dan berikan path yang sama ke tombol: `login({ routes: { login: '/api/auth/login' } })`.
+  Dua hostname pada domain aplikasi milik platform tidak pernah berbagi sesi. Pada domain Anda
+  sendiri (`app.example.com` dan `api.example.com`) bisa: gunakan
+  `oxarium({ webOrigins: ['https://app.example.com'] })` dan panggil API dengan
+  `credentials: 'include'`.
 - **Server component Next.js** tidak dapat mengatur cookie, sehingga tidak dapat memperbarui
   sesi. Baca pengguna di route handler seperti di atas.
 - **Di belakang proxy** aplikasi bisa melihat alamatnya sendiri sebagai

@@ -81,11 +81,15 @@ That is all. Deploy, open the app, sign in.
   sensitive actions. Without it a session is trusted for up to 10 minutes.
 - **Store facts about a user** (plan, role): `await ox.users.setAttributes(user.id, { plan: 'pro' })`,
   read as `user.attributes.plan`. Define the attributes in the dashboard first.
-- **Front end and API on different hostnames** (the Vite + Hono template): put the routes on the
-  API, create the client with `oxarium({ webOrigins: ['https://app.example.com'] })`, call the
-  API with `credentials: 'include'`, and pass the API's routes to the buttons:
-  `login({ returnTo: location.href, routes: { login: 'https://api.example.com/auth/login' } })`.
-  Both hostnames must be on the same site (`app.example.com` and `api.example.com`).
+- **A static front end with its own API service** (the Vite + Hono template): the platform
+  routes `/api` of the app's hostname to the API, so the browser sees one origin. Mount the
+  routes under `/api`, tell the SDK with
+  `oxarium({ routes: { login: '/api/auth/login', callback: '/api/auth/callback', logout: '/api/auth/logout', checkout: '/api/billing/checkout' } })`,
+  and pass the same paths to the buttons: `login({ routes: { login: '/api/auth/login' } })`.
+  Two hostnames of the platform's app domain never share a session. On your own domain
+  (`app.example.com` and `api.example.com`) they can: use
+  `oxarium({ webOrigins: ['https://app.example.com'] })` and call the API with
+  `credentials: 'include'`.
 - **Next.js server components** cannot set cookies, so they cannot refresh a session. Read the
   user in route handlers, as above.
 - **Behind a proxy** the app may see its own address as `http://localhost:8080`, and sign-in

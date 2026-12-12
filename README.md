@@ -44,8 +44,11 @@ In the browser: `import { login, logout } from '@oxarium/sdk/client'`.
 
 Next.js: `export const GET = ox.auth.login()` in `app/auth/login/route.ts` (same for callback and
 logout), and `export const middleware = ox.auth.middleware({ protect: ['/dashboard'] })`.
-Front end and API on different hostnames: `oxarium({ webOrigins: ['https://app.example.com'] })`
-lets sign-in return to the front end. Behind a proxy, set `OXARIUM_URL` to the public address.
+A static front end with a separate API service (the Vite + Hono template): serve the API under
+`/api` of the same hostname and pass the paths as `routes` (see `examples/vite-hono`). App
+hostnames on the platform do not share cookies, so two hostnames only work on your own domain,
+with `oxarium({ webOrigins: ['https://app.example.com'] })`. The platform sets `OXARIUM_URL`;
+behind your own proxy, set it to the public address.
 With plain `Request`/`Response`, wrap your answer so a refreshed cookie reaches the browser:
 `return ox.auth.respond(request, response)`.
 
