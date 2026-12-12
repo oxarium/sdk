@@ -1,0 +1,104 @@
+# Menambahkan sign-in ke aplikasi dalam 5 menit
+
+Anda akan menambahkan tiga route dan membaca pengguna yang sedang masuk. Browser tidak pernah
+melihat token: sesi disimpan dalam cookie terenkripsi yang `HttpOnly`.
+
+## 1. Pasang
+
+```sh
+npm install @oxarium/sdk
+```
+
+## 2. Tambahkan tiga route
+
+Hono:
+
+```js
+import { isOxariumError, oxarium } from '@oxarium/sdk';
+import { Hono } from 'hono';
+
+const ox = oxarium();
+const app = new Hono();
+app.get('/auth/login', ox.auth.login());
+app.get('/auth/callback', ox.auth.callback());
+app.post('/auth/logout', ox.auth.logout());
+```
+
+Next.js (App Router), satu file per route:
+
+```js
+// app/auth/login/route.js
+import { oxarium } from '@oxarium/sdk';
+export const GET = oxarium().auth.login();
+// app/auth/callback/route.js: export const GET = oxarium().auth.callback();
+// app/auth/logout/route.js:   export const POST = oxarium().auth.logout();
+```
+
+Buat klien satu kali (`lib/oxarium.js`) lalu impor di mana saja; aplikasi contoh melakukannya.
+
+## 3. Baca pengguna
+
+```js
+app.get('/api/me', async (c) => {
+  const user = await ox.auth.requireUser(c);
+  return c.json({ id: user.id, email: user.email, plan: user.attributes.plan });
+});
+
+// Belum masuk: requireUser melempar error. Jawab dengan yang sudah disiapkan SDK:
+// 401 untuk panggilan API, pengalihan ke /auth/login untuk pemuatan halaman.
+app.onError((error) => (isOxariumError(error) && error.response) || new Response(null, { status: 500 }));
+```
+
+`ox.auth.getUser(request)` menjawab `null`, tidak melempar error.
+
+Dengan `Request`/`Response` biasa (route handler Next.js, Bun, Deno, worker), bungkus jawaban
+Anda agar cookie sesi yang diperbarui sampai ke browser:
+
+```js
+export async function GET(request) {
+  const user = await ox.auth.getUser(request);
+  return ox.auth.respond(request, Response.json({ email: user?.email ?? null }));
+}
+```
+
+## 4. Tambahkan tombol
+
+```js
+import { login, logout } from '@oxarium/sdk/client';
+
+signInButton.onclick = () => login();   // kembali ke halaman saat ini
+signOutButton.onclick = () => logout(); // form POST; tautan bisa dipicu situs mana pun
+```
+
+Selesai. Deploy, buka aplikasi, lalu masuk.
+
+## Yang biasanya dibutuhkan berikutnya
+
+- **Mengembalikan pengguna ke suatu halaman:** `/auth/login?return_to=/pricing`. Hanya path
+  aplikasi Anda sendiri yang diterima.
+- **Langsung tahu saat pengguna diblokir atau keluar di tempat lain:**
+  `ox.auth.requireUser(request, { fresh: true })` bertanya ke host sign-in; gunakan sebelum
+  tindakan sensitif. Tanpa itu, sesi dipercaya hingga 10 menit.
+- **Menyimpan data tentang pengguna** (paket, peran):
+  `await ox.users.setAttributes(user.id, { plan: 'pro' })`, dibaca sebagai
+  `user.attributes.plan`. Definisikan atributnya di dasbor terlebih dahulu.
+- **Front end dan API di hostname berbeda** (template Vite + Hono): letakkan route di API, buat
+  klien dengan `oxarium({ webOrigins: ['https://app.example.com'] })`, panggil API dengan
+  `credentials: 'include'`, dan berikan route milik API ke tombol:
+  `login({ returnTo: location.href, routes: { login: 'https://api.example.com/auth/login' } })`.
+  Kedua hostname harus berada di situs yang sama (`app.example.com` dan `api.example.com`).
+- **Server component Next.js** tidak dapat mengatur cookie, sehingga tidak dapat memperbarui
+  sesi. Baca pengguna di route handler seperti di atas.
+- **Di belakang proxy** aplikasi bisa melihat alamatnya sendiri sebagai
+  `http://localhost:8080`, dan sign-in akan kembali ke sana. Atur `OXARIUM_URL` (atau
+  `oxarium({ appUrl })`) ke alamat publik, misalnya `https://app.example.com`.
+- **Berjalan di luar Oxarium:** atur sendiri ketiga variabel, atau berikan
+  `oxarium({ issuer, clientId, secretKey })`. Di runtime edge, berikan binding-nya:
+  `oxarium({ env })`.
+
+## Yang dikerjakan SDK untuk Anda
+
+Authorization code dengan PKCE (S256), `state` dan `nonce` diperiksa, token diverifikasi dengan
+kunci workspace (ES256, issuer dan audience harus persis), refresh token dirotasi, cookie sesi
+`__Host-oxa_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, AES-256-GCM). Merotasi secret key
+mengeluarkan semua pengguna.

@@ -14,6 +14,10 @@ An app deployed on Oxarium already has `OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID
 `OXARIUM_SECRET_KEY`. Elsewhere, set them or pass `{ issuer, clientId, secretKey }`.
 On edge runtimes pass the bindings: `oxarium({ env })`.
 
+Guides, one per task, in English and Bahasa Indonesia: [`docs/`](docs/README.md). Working apps
+for the two templates the CLI ships: [`examples/nextjs`](examples/nextjs) and
+[`examples/vite-hono`](examples/vite-hono).
+
 ## Auth
 
 ```ts
@@ -40,6 +44,8 @@ In the browser: `import { login, logout } from '@oxarium/sdk/client'`.
 
 Next.js: `export const GET = ox.auth.login()` in `app/auth/login/route.ts` (same for callback and
 logout), and `export const middleware = ox.auth.middleware({ protect: ['/dashboard'] })`.
+Front end and API on different hostnames: `oxarium({ webOrigins: ['https://app.example.com'] })`
+lets sign-in return to the front end. Behind a proxy, set `OXARIUM_URL` to the public address.
 With plain `Request`/`Response`, wrap your answer so a refreshed cookie reaches the browser:
 `return ox.auth.respond(request, response)`.
 
