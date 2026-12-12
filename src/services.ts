@@ -152,7 +152,8 @@ export function createBilling(config: Config, auth: Auth): Billing {
 				}
 				const origin = config.appUrl ?? url.origin;
 				const referer = request.headers.get('referer');
-				const back = referer?.startsWith(`${origin}/`) ? referer : origin + config.routes.home;
+				const home = config.routes.home.startsWith('/') ? origin + config.routes.home : config.routes.home;
+				const back = [origin, ...config.webOrigins].some((allowed) => referer?.startsWith(`${allowed}/`)) ? referer! : home;
 				const made = await billing.createCheckout({
 					product,
 					user,

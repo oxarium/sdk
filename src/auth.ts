@@ -105,9 +105,21 @@ export interface Auth {
 
 const toRequest = (input: RequestLike): Request => (input instanceof Request ? input : input.req.raw);
 
-/** A same-origin path to return to; anything else becomes the fallback. */
-export function safeReturnTo(value: string | null, fallback: string): string {
-	if (!value || value.length > 2048 || !value.startsWith('/') || value.startsWith('//')) return fallback;
+/**
+ * Where to return to: a path of this app, or a URL on one of the `origins` given. Anything else
+ * becomes the fallback.
+ */
+export function safeReturnTo(value: string | null, fallback: string, origins: string[] = []): string {
+	if (!value || value.length > 2048) return fallback;
+	if (/^https?:\/\//i.test(value) && !/[\u0000-\u001f\u007f\\]/.test(value)) {
+		try {
+			const url = new URL(value);
+			return origins.includes(url.origin) && !url.username && !url.password ? url.href : fallback;
+		} catch {
+			return fallback;
+		}
+	}
+	if (!value.startsWith('/') || value.startsWith('//')) return fallback;
 	// eslint-disable-next-line no-control-regex
 	if (/[\u0000-\u001f\u007f\\]/.test(value)) return fallback;
 	try {
@@ -148,6 +160,8 @@ export function createAuth(
 	}
 
 	const appUrl = (request: Request): string => config.appUrl ?? new URL(request.url).origin;
+	/** A path of this app, or a URL that `safeReturnTo` or the configuration already allowed. */
+	const absolute = (request: Request, target: string): string => (target.startsWith('/') ? appUrl(request) + target : target);
 	const now = () => Math.floor(config.now() / 1000);
 
 	async function token(parameters: Record<string, string>): Promise<TokenResponse> {
@@ -281,7 +295,7 @@ export function createAuth(
 					state: randomToken(),
 					nonce: randomToken(),
 					verifier: randomToken(48),
-					returnTo: safeReturnTo(url.searchParams.get('return_to'), config.routes.home),
+					returnTo: safeReturnTo(url.searchParams.get('return_to'), config.routes.home, config.webOrigins),
 					redirectUri: appUrl(request) + config.routes.callback
 				};
 				const authorize = new URL(`${config.issuer}/authorize`);
@@ -358,7 +372,7 @@ export function createAuth(
 					if (error instanceof OxariumError && error.code === 'configuration') throw error;
 					return failed(error instanceof OxariumError && error.code === 'network' ? 'network' : 'sign_in_failed');
 				}
-				return redirect(appUrl(request) + transaction.returnTo, [clear, ...(await sessionCookies(session, cookies))]);
+				return redirect(absolute(request, transaction.returnTo), [clear, ...(await sessionCookies(session, cookies))]);
 			};
 		},
 
@@ -369,7 +383,7 @@ export function createAuth(
 				// A form on another site must not be able to sign the user out.
 				const origin = request.headers.get('origin');
 				const site = request.headers.get('sec-fetch-site');
-				if ((origin && origin !== appUrl(request)) || (!origin && site && site !== 'same-origin' && site !== 'none')) {
+				if ((origin && origin !== appUrl(request) && !config.webOrigins.includes(origin)) || (!origin && site && site !== 'same-origin' && site !== 'none')) {
 					return new Response(null, { status: 403 });
 				}
 				const cookies = readCookies(request.headers.get('cookie'));
@@ -389,7 +403,7 @@ export function createAuth(
 				const end = new URL(`${config.issuer}/logout`);
 				end.search = new URLSearchParams({
 					client_id: config.clientId,
-					post_logout_redirect_uri: appUrl(request) + config.routes.home
+					post_logout_redirect_uri: absolute(request, config.routes.home)
 				}).toString();
 				return redirect(end.href, clearChunked(SESSION_COOKIE, cookies), 303);
 			};

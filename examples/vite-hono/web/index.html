@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Oxarium SDK example</title>
+    <!-- Cookieless page views; the platform serves the tag on the app's own hostname. -->
+    <script defer src="/_oxarium/a.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1 id="hello">Oxarium SDK example</h1>
+      <p id="credits"></p>
+      <button id="sign-in" hidden>Sign in</button>
+      <button id="report" hidden>Create a report (1 credit)</button>
+      <button id="upgrade" hidden>Upgrade to Pro</button>
+      <p id="message" role="status"></p>
+      <button id="sign-out" hidden>Sign out</button>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

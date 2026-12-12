@@ -15,6 +15,11 @@ export interface OxariumOptions {
 	fetch?: typeof fetch;
 	/** Paths of the app's own auth routes. */
 	routes?: Partial<Routes>;
+	/**
+	 * Origins of a front end served apart from this app (a static site calling an API). Sign-in
+	 * may return to them, sign-out may be posted from them, and the first is where sign-out ends.
+	 */
+	webOrigins?: string[];
 	/** Scopes asked for at sign-in. `openid` is always included. */
 	scopes?: string[];
 	/** For tests: the current time in milliseconds. */
@@ -37,6 +42,7 @@ export interface Config {
 	appUrl: string | undefined;
 	fetch: typeof fetch;
 	routes: Routes;
+	webOrigins: string[];
 	scopes: string[];
 	now: () => number;
 }
@@ -72,6 +78,7 @@ export function resolveConfig(options: OxariumOptions = {}): Config {
 	if (!clientId) throw new OxariumError('configuration', 'OXARIUM_CLIENT_ID is not set');
 	const appUrl = options.appUrl ?? env.OXARIUM_URL;
 	const fetcher = options.fetch ?? globalThis.fetch;
+	const webOrigins = (options.webOrigins ?? []).map((value) => origin(value, 'webOrigins'));
 	return {
 		issuer: origin(issuer, 'issuer'),
 		clientId,
@@ -84,9 +91,10 @@ export function resolveConfig(options: OxariumOptions = {}): Config {
 			callback: '/auth/callback',
 			logout: '/auth/logout',
 			checkout: '/billing/checkout',
-			home: '/',
+			home: webOrigins[0] ? `${webOrigins[0]}/` : '/',
 			...options.routes
 		},
+		webOrigins,
 		scopes: [...new Set(['openid', ...(options.scopes ?? ['email', 'profile', 'offline_access', 'attributes'])])],
 		now: options.now ?? Date.now
 	};
