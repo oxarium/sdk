@@ -1,25 +1,31 @@
 import { isOxariumError, oxarium } from '@oxarium/sdk';
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
 
-// The front end is another origin (the `web` service). It must share this API's site, e.g.
-// app.example.com and api.example.com: the session cookie is SameSite=Lax.
-const web = process.env.WEB_ORIGIN ?? 'http://localhost:5173';
-// Sign-in returns to the front end, and it may post the sign-out form.
-const ox = oxarium({ webOrigins: [web] });
+// The platform routes `/api/*` of the app's hostname to this service and leaves the path as it
+// is, so the browser sees one origin: no CORS, and the session cookie needs no shared site.
+const base = '/api';
+const ox = oxarium({
+  routes: {
+    login: `${base}/auth/login`,
+    callback: `${base}/auth/callback`,
+    logout: `${base}/auth/logout`,
+    checkout: `${base}/billing/checkout`,
+  },
+});
 
 export const app = new Hono();
-app.use('*', cors({ origin: web, credentials: true }));
+// The platform's health check calls the service itself, not through `/api`.
 app.get('/healthz', (c) => c.json({ status: 'ok' }));
+const api = app.basePath(base);
 
-app.get('/auth/login', ox.auth.login());
-app.get('/auth/callback', ox.auth.callback());
-app.post('/auth/logout', ox.auth.logout());
-// /billing/checkout?product=pro_monthly: creates the payment and sends the user to pay.
-app.get('/billing/checkout', ox.billing.checkout());
+api.get('/auth/login', ox.auth.login());
+api.get('/auth/callback', ox.auth.callback());
+api.post('/auth/logout', ox.auth.logout());
+// /api/billing/checkout?product=pro_monthly: creates the payment and sends the user to pay.
+api.get('/billing/checkout', ox.billing.checkout());
 
 // Who is signed in, what they paid for and how many credits they have.
-app.get('/me', async (c) => {
+api.get('/me', async (c) => {
   const user = await ox.auth.getUser(c);
   if (!user) return c.json({ user: null });
   const [pro, balances] = await Promise.all([ox.billing.hasAccess(user, 'pro'), user.balances]);
@@ -31,7 +37,7 @@ app.get('/me', async (c) => {
 });
 
 // The paid feature: needs the `pro` entitlement and costs one credit.
-app.post('/report', async (c) => {
+api.post('/report', async (c) => {
   const user = await ox.auth.requireUser(c);
   if (!(await ox.billing.hasAccess(user, 'pro'))) return c.json({ code: 'upgrade_required' }, 402);
   // The browser sends one id per click, so a retry of the same click is charged once.

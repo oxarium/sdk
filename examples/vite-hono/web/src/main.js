@@ -1,13 +1,12 @@
 import { checkout, login, logout, track } from '@oxarium/sdk/client';
 
-// Set at build time (oxarium.toml: build_env). Locally: VITE_API_URL=http://localhost:8080
-const api = (path) => new URL(path, import.meta.env.VITE_API_URL).href;
-// The auth and checkout routes live on the API; sign-in comes back to this page.
+// The API is the `/api` path of this page's own hostname (locally: the proxy in vite.config.js).
+const api = (path) => `/api${path}`;
 const routes = { login: api('/auth/login'), logout: api('/auth/logout'), checkout: api('/billing/checkout') };
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const me = await fetch(api('/me'), { credentials: 'include' }).then((r) => r.json());
+  const me = await fetch(api('/me')).then((r) => r.json());
   $('sign-in').hidden = Boolean(me.user);
   $('sign-out').hidden = !me.user;
   $('report').hidden = !me.user || !me.pro;
@@ -24,7 +23,6 @@ $('report').onclick = async () => {
   track('report_clicked');
   const response = await fetch(api('/report'), {
     method: 'POST',
-    credentials: 'include',
     body: JSON.stringify({ id: crypto.randomUUID() }),
   });
   const body = await response.json();

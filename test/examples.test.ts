@@ -6,9 +6,11 @@ import { CLIENT_ID, createMock, ISSUER, Jar, type Mock, type MockUser, SECRET_KE
 type App = (request: Request) => Response | Promise<Response>;
 interface Example {
 	name: string;
-	/** Where the browser is: the app itself, or the separate front end. */
+	/** The page the browser is on. */
 	page: string;
 	origin: string;
+	/** Where the app mounts its routes: the Hono API answers under `/api` of the page's hostname. */
+	base: string;
 	me: string;
 	report: string;
 	load(): Promise<App>;
@@ -18,7 +20,6 @@ interface Example {
 const example = <T>(path: string): Promise<T> => import(/* @vite-ignore */ new URL(`../examples/${path}`, import.meta.url).href) as Promise<T>;
 
 const NEXT = 'https://next.example.test';
-const API = 'https://api.example.test';
 const WEB = 'https://app.example.test';
 
 const examples: Example[] = [
@@ -26,6 +27,7 @@ const examples: Example[] = [
 		name: 'nextjs',
 		page: `${NEXT}/`,
 		origin: NEXT,
+		base: '',
 		me: '/api/me',
 		report: '/api/report',
 		async load() {
@@ -47,9 +49,10 @@ const examples: Example[] = [
 	{
 		name: 'vite-hono',
 		page: `${WEB}/`,
-		origin: API,
-		me: '/me',
-		report: '/report',
+		origin: WEB,
+		base: '/api',
+		me: '/api/me',
+		report: '/api/report',
 		async load() {
 			const { app } = await example<{ app: { fetch: App } }>('vite-hono/api/src/app.js');
 			return (request) => app.fetch(request);
@@ -72,7 +75,6 @@ describe.each(examples)('example: $name', (example) => {
 		vi.stubEnv('OXARIUM_AUTH_ISSUER', ISSUER);
 		vi.stubEnv('OXARIUM_CLIENT_ID', CLIENT_ID);
 		vi.stubEnv('OXARIUM_SECRET_KEY', SECRET_KEY);
-		vi.stubEnv('WEB_ORIGIN', WEB);
 		vi.resetModules();
 		app = await example.load();
 	});
@@ -95,7 +97,7 @@ describe.each(examples)('example: $name', (example) => {
 	const report = (id: string) => browser(example.report, { method: 'POST', body: JSON.stringify({ id }) });
 
 	async function signIn(): Promise<Response> {
-		const started = await browser(`/auth/login?return_to=${encodeURIComponent(example.page)}`);
+		const started = await browser(`${example.base}/auth/login?return_to=${encodeURIComponent(example.page)}`);
 		const back = mock.authorize(started.headers.get('location')!, user);
 		return browser(new URL(back).pathname + new URL(back).search);
 	}
@@ -119,7 +121,7 @@ describe.each(examples)('example: $name', (example) => {
 		expect(await json(await report('click-0001'))).toEqual({ code: 'upgrade_required' });
 
 		// Paying: the checkout route creates the payment for this user and leaves for the pay page.
-		const checkout = await browser('/billing/checkout?product=pro_monthly', { headers: { accept: 'text/html' } });
+		const checkout = await browser(`${example.base}/billing/checkout?product=pro_monthly`, { headers: { accept: 'text/html' } });
 		expect(checkout.status).toBe(303);
 		expect(checkout.headers.get('location')).toMatch(new RegExp(`^${ISSUER}/pay/`));
 		expect(JSON.parse(mock.calls.at(-1)!.body)).toMatchObject({ product: 'pro_monthly', user_id: user.id });
@@ -157,7 +159,7 @@ describe.each(examples)('example: $name', (example) => {
 		expect(jar.get('__Host-oxa_session')).not.toBe(before);
 		expect(mock.state.tokenCalls).toBe(2);
 
-		const out = await browser('/auth/logout', { method: 'POST' });
+		const out = await browser(`${example.base}/auth/logout`, { method: 'POST' });
 		expect(out.status).toBe(303);
 		expect(new URL(out.headers.get('location')!).searchParams.get('post_logout_redirect_uri')).toBe(example.page);
 		expect(jar.names()).toEqual([]);
@@ -167,10 +169,10 @@ describe.each(examples)('example: $name', (example) => {
 	it('refuses a sign-out posted from another site, and a return to one', async () => {
 		await signIn();
 		const forged = await app(
-			new Request(`${example.origin}/auth/logout`, { method: 'POST', headers: { cookie: jar.header, origin: 'https://evil.example' } })
+			new Request(`${example.origin}${example.base}/auth/logout`, { method: 'POST', headers: { cookie: jar.header, origin: 'https://evil.example' } })
 		);
 		expect(forged.status).toBe(403);
-		const started = await browser('/auth/login?return_to=https://evil.example/');
+		const started = await browser(`${example.base}/auth/login?return_to=https://evil.example/`);
 		const finished = await browser(new URL(mock.authorize(started.headers.get('location')!, user)).href.replace(example.origin, ''));
 		expect(finished.headers.get('location')).toBe(example.page);
 	});
