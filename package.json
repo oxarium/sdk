@@ -1,0 +1,46 @@
+{
+	"name": "@oxarium/sdk",
+	"version": "0.1.0",
+	"description": "Auth, billing, ledger, analytics and webhooks for apps on Oxarium",
+	"license": "UNLICENSED",
+	"type": "module",
+	"sideEffects": false,
+	"engines": {
+		"node": ">=20"
+	},
+	"files": [
+		"dist"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./client": {
+			"types": "./dist/client.d.ts",
+			"default": "./dist/client.js"
+		},
+		"./jwt": {
+			"types": "./dist/jwt.d.ts",
+			"default": "./dist/jwt.js"
+		},
+		"./webhooks": {
+			"types": "./dist/webhooks.d.ts",
+			"default": "./dist/webhooks.js"
+		},
+		"./a.js": "./dist/a.js"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/snippet.mjs",
+		"check": "tsc --noEmit",
+		"test": "vitest --run",
+		"size": "node scripts/size.mjs",
+		"ci": "npm run check && npm test && npm run build && npm run size"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.0",
+		"esbuild": "^0.28.2",
+		"typescript": "^5.7.0",
+		"vitest": "^5.1.2"
+	}
+}

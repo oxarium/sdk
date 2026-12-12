@@ -1,0 +1,157 @@
+# @oxarium/sdk
+
+Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
+
+- TypeScript, ESM, types included. No runtime dependencies: everything is Web Crypto and `fetch`.
+- Runs on Node 20+, Bun, Deno and edge runtimes. Handlers take a Web `Request` and return a `Response`.
+- The browser never holds a token or a key. The session is an encrypted, `HttpOnly` cookie.
+
+```sh
+npm install @oxarium/sdk
+```
+
+An app deployed on Oxarium already has `OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID` and
+`OXARIUM_SECRET_KEY`. Elsewhere, set them or pass `{ issuer, clientId, secretKey }`.
+On edge runtimes pass the bindings: `oxarium({ env })`.
+
+## Auth
+
+```ts
+import { Hono } from 'hono';
+import { isOxariumError, oxarium } from '@oxarium/sdk';
+
+const ox = oxarium();
+const app = new Hono();
+app.get('/auth/login', ox.auth.login());        // to the sign-in host (PKCE S256, state, nonce)
+app.get('/auth/callback', ox.auth.callback());  // exchanges the code, sets the session cookie
+app.post('/auth/logout', ox.auth.logout());
+app.get('/api/me', async (c) => {
+	const user = await ox.auth.requireUser(c);  // signed out: throws; see below
+	return c.json({ id: user.id, email: user.email, plan: user.attributes.plan });
+});
+app.onError((error) => (isOxariumError(error) && error.response) || new Response(null, { status: 500 }));
+```
+
+`requireUser` throws an `OxariumError` (`code: 'signed_out'`) whose `response` is a 401 for API
+calls and a redirect to `/auth/login?return_to=…` for page loads. `getUser` returns `null` instead.
+`{ fresh: true }` asks the sign-in host, so a ban or a sign-out elsewhere counts at once.
+
+In the browser: `import { login, logout } from '@oxarium/sdk/client'`.
+
+Next.js: `export const GET = ox.auth.login()` in `app/auth/login/route.ts` (same for callback and
+logout), and `export const middleware = ox.auth.middleware({ protect: ['/dashboard'] })`.
+With plain `Request`/`Response`, wrap your answer so a refreshed cookie reaches the browser:
+`return ox.auth.respond(request, response)`.
+
+## Billing
+
+```ts
+// Send the signed-in user to pay. The browser side: checkout('pro_monthly') from '@oxarium/sdk/client'.
+app.get('/billing/checkout', ox.billing.checkout());
+
+// Or create the checkout yourself:
+const { url } = await ox.billing.createCheckout({
+	product: 'pro_monthly',
+	user,
+	successUrl: 'https://app.example.com/thanks',
+	cancelUrl: 'https://app.example.com/pricing'
+});
+
+if (!(await ox.billing.hasAccess(user, 'pro'))) return c.redirect(url);  // cached 30 s per user
+const payment = await ox.billing.getPayment(paymentId);                 // payment.status === 'paid'
+```
+
+Amounts are whole numbers of the currency's minor unit, never floats.
+
+## Ledger
+
+```ts
+// Idempotent: the same key is applied once, later calls answer `replayed: true`.
+await ox.ledger.debit('ai_credits', user, 5, { reason: 'summary', idempotencyKey: jobId });
+await ox.ledger.credit('ai_credits', user, 20, { reason: 'welcome', idempotencyKey: `welcome-${user.id}` });
+
+const credits = (await user.balances).ai_credits;          // read once per request, on first use
+const all = await ox.ledger.balances(user.id);             // { ai_credits: 15 }
+
+try {
+	await ox.ledger.debit('ai_credits', user, 500, { reason: 'export', idempotencyKey: exportId });
+} catch (error) {
+	if (isOxariumError(error, 'insufficient_balance')) return c.json({ balance: error.problem.balance }, 402);
+	throw error;
+}
+```
+
+## Analytics
+
+Cookieless page views need one tag (the platform serves it on your own hostname):
+
+```html
+<script defer src="/_oxarium/a.js"></script>
+```
+
+```ts
+import { track } from '@oxarium/sdk/client';
+track('signup_clicked');                               // browser: a custom event, names only
+
+await ox.analytics.track('report_exported', { user }); // server: never throws
+```
+
+Event names match `^[a-z][a-z0-9_]{0,39}$`. The tag sets no cookie, uses no storage, sends the
+path without query or fragment, and sends nothing from automated browsers. Its source is
+`src/snippet.ts`; the build writes it to `dist/a.js` (767 bytes).
+
+## Webhooks
+
+```ts
+app.post('/webhooks/oxarium', ox.webhooks.handler({
+	'payment.paid': async (event) => { await fulfil(event.data.payment!.id); },
+	'user.deleted': async (event) => { await forget(event.data.user!.id); }
+}));
+```
+
+The handler checks the Ed25519 signature over `<X-Timestamp>.<raw body>`, refuses timestamps older
+than 5 minutes, and skips an event id it has already handled (answering 200). A handler that
+throws answers 500, so the delivery is retried. The default memory of handled ids is per process:
+with several instances pass `{ store }` backed by a table with a unique event id.
+
+Without a framework, or with keys pinned from the dashboard instead of fetched:
+
+```ts
+import { createWebhookVerifier } from '@oxarium/sdk/webhooks';
+const verifier = createWebhookVerifier({ keys: [{ key_id: 'wk-1', public_key: '…' }] });
+const event = await verifier.verify(rawBody, request.headers);   // the bytes as received
+```
+
+## Verifying tokens in another service
+
+```ts
+import { createVerifier } from '@oxarium/sdk/jwt';
+const verifier = createVerifier({ issuer: 'https://acme.auth.example.com', audience: 'my-project-ref' });
+const claims = await verifier.verify(bearerToken);   // ES256 only; iss, aud, exp checked; keys cached
+```
+
+## Errors
+
+Every failure is an `OxariumError` with `code` (the API's problem code, e.g. `insufficient_balance`,
+`user_required`, `no_payment_connection`, `rate_limited`, or `network`, `invalid_token`,
+`invalid_signature`, `signed_out`, `configuration` from the SDK itself), `status`, `errors`
+(field errors), `requestId` and `retryAfter`.
+
+## Security notes
+
+- Authorization code with PKCE `S256` only. `state` and `nonce` are checked in constant time; the
+  callback is refused without the cookie of the browser that started the sign-in.
+- Session cookie `__Host-oxa_session`: AES-256-GCM with a key derived (HKDF-SHA-256) from the
+  secret key. Rotating the secret key signs everyone out of the app.
+- Refresh tokens are rotated on every use. Concurrent requests in one process share one refresh.
+- Tokens: ES256 only, exact issuer and audience, 30 s of clock difference.
+- The SDK only ever talks to the issuer's host and never follows redirects with a key or token.
+
+## Development
+
+```sh
+npm run ci      # type check, tests (in-process mock of the endpoints), build, size budgets
+bun test/smoke.ts
+```
+
+Size budgets live in `scripts/size.mjs` and fail CI when exceeded.
