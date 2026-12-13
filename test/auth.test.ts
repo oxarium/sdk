@@ -244,6 +244,73 @@ describe('session', () => {
 	});
 });
 
+describe('Next.js: the proxy refreshes, server components read', () => {
+	/** The request the page sees: Next.js keeps only the listed headers, with the forwarded values. */
+	function forwardedHeaders(response: Response): Headers {
+		const out = new Headers();
+		for (const name of (response.headers.get('x-middleware-override-headers') ?? '').split(',').filter(Boolean)) {
+			out.set(name, response.headers.get(`x-middleware-request-${name}`)!);
+		}
+		return out;
+	}
+
+	it('forwards nothing while the session is fresh', async () => {
+		const { jar } = await signIn();
+		const passed = await ox.auth.middleware()(get('/', jar));
+		expect(passed.headers.get('x-middleware-next')).toBe('1');
+		expect(passed.headers.has('x-middleware-override-headers')).toBe(false);
+		expect(passed.headers.getSetCookie()).toEqual([]);
+	});
+
+	it('hands the refreshed session to the page of the same request, and to the browser', async () => {
+		const { jar } = await signIn();
+		const before = jar.get(SESSION_COOKIE);
+		mock.advance(600);
+		const refreshes = () => mock.calls.filter((call) => call.path === '/token').length;
+		const count = refreshes();
+		const passed = await ox.auth.middleware()(get('/', jar, { accept: 'text/html', 'x-other': 'kept' }));
+		expect(refreshes()).toBe(count + 1);
+
+		// The page reads the new session from the forwarded headers, without another refresh.
+		const seen = forwardedHeaders(passed);
+		expect(seen.get('x-other')).toBe('kept');
+		expect(seen.get('cookie')).not.toContain(before);
+		const user = await ox.auth.getUser(seen);
+		expect(user?.email).toBe('rani@example.com');
+		expect(refreshes()).toBe(count + 1);
+
+		// The browser gets the same cookie the page saw.
+		jar.take(passed);
+		expect(jar.get(SESSION_COOKIE)).not.toBe(before);
+		expect(seen.get('cookie')).toContain(`${SESSION_COOKIE}=${jar.get(SESSION_COOKIE)}`);
+	});
+
+	it('never refreshes from headers alone: the refresh token would be lost', async () => {
+		const { jar } = await signIn();
+		const headers = () => new Headers({ cookie: jar.header });
+		expect((await ox.auth.getUser(headers()))?.email).toBe('rani@example.com');
+		const tokenCalls = () => mock.calls.filter((call) => call.path === '/token').length;
+		const count = tokenCalls();
+		// Close to expiry: still the same user, and no call to the sign-in host.
+		mock.advance(560);
+		expect(await ox.auth.getUser(headers())).not.toBeNull();
+		// Expired and no proxy in front: signed out for this render, the session is untouched.
+		mock.advance(600);
+		expect(await ox.auth.getUser(headers())).toBeNull();
+		expect(tokenCalls()).toBe(count);
+		expect(await ox.auth.getUser(get('/', jar))).not.toBeNull();
+	});
+
+	it('forwards a cleared cookie when the session cannot be refreshed', async () => {
+		const { jar } = await signIn();
+		await ox.auth.logout()(new Request(`${APP}/auth/logout`, { method: 'POST', headers: { cookie: jar.header, origin: APP } }));
+		mock.advance(600);
+		const passed = await ox.auth.middleware()(get('/', jar));
+		expect(forwardedHeaders(passed).get('cookie') ?? '').not.toContain(SESSION_COOKIE);
+		expect(await ox.auth.getUser(forwardedHeaders(passed))).toBeNull();
+	});
+});
+
 describe('sign-out', () => {
 	const post = (jar: Jar, headers: Record<string, string> = {}) =>
 		new Request(`${APP}/auth/logout`, { method: 'POST', headers: { cookie: jar.header, origin: APP, ...headers } });

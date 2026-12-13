@@ -77,7 +77,7 @@ export function oxarium(options: OxariumOptions & { webhookKeys?: WebhookKey[] }
 }
 
 export { OxariumError, isOxariumError, type ErrorCode, type FieldError } from './errors.js';
-export { safeReturnTo, SESSION_COOKIE, type Auth, type LoginOptions, type RequestLike, type User } from './auth.js';
+export { safeReturnTo, SESSION_COOKIE, type Auth, type HeadersLike, type LoginOptions, type RequestLike, type User } from './auth.js';
 export type { OxariumOptions, Routes } from './config.js';
 export type { JwtClaims } from './jwt.js';
 export type { Analytics, Billing, CheckoutRequest, Ledger, LedgerMove, Users } from './services.js';

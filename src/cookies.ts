@@ -50,3 +50,21 @@ export function clearChunked(name: string, cookies: Map<string, string>): string
 	}
 	return out;
 }
+
+/**
+ * The `Cookie` header a request would carry after the browser stored these `Set-Cookie` values:
+ * what the rest of the same request should see once a session was refreshed in front of it.
+ */
+export function applySetCookies(header: string | null, setCookies: string[]): string {
+	const cookies = readCookies(header);
+	for (const line of setCookies) {
+		const pair = line.split(';', 1)[0]!;
+		const index = pair.indexOf('=');
+		if (index < 1) continue;
+		const name = pair.slice(0, index).trim();
+		const value = pair.slice(index + 1).trim();
+		if (value === '' || /;\s*max-age=0\b/i.test(line)) cookies.delete(name);
+		else cookies.set(name, value);
+	}
+	return [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+}

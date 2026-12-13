@@ -1,5 +1,5 @@
 import { type Config, requireSecretKey } from './config.js';
-import { chunked, clearChunked, cookie, readChunked, readCookies } from './cookies.js';
+import { applySetCookies, chunked, clearChunked, cookie, readChunked, readCookies } from './cookies.js';
 import { base64, base64url, randomToken, sha256, timingSafeEqual, utf8 } from './encoding.js';
 import { OxariumError } from './errors.js';
 import { api, fail, send } from './http.js';
@@ -20,6 +20,12 @@ const REFRESH_SHARE = 30_000;
 
 /** A Web `Request`, or a framework context that carries one (Hono's `c`). */
 export type RequestLike = Request | { req: { raw: Request }; header?: unknown };
+/**
+ * The headers of the request alone, as a Next.js server component has them (`await headers()`).
+ * Reading a user from them never refreshes the session: nothing could carry the new cookie
+ * back to the browser, and the rotated refresh token would be lost.
+ */
+export type HeadersLike = Pick<Headers, 'get'>;
 
 export interface User {
 	id: string;
@@ -83,27 +89,38 @@ export interface Auth {
 	callback(): (input: RequestLike) => Promise<Response>;
 	/** `POST /auth/logout`: revokes the refresh token, clears the cookie, ends the SSO session. */
 	logout(): (input: RequestLike) => Promise<Response>;
-	/** The signed-in user, or `null`. */
-	getUser(input: RequestLike, options?: { fresh?: boolean }): Promise<User | null>;
+	/**
+	 * The signed-in user, or `null`. Given only headers (a Next.js server component:
+	 * `getUser(await headers())`) it reads the session without refreshing it; the proxy
+	 * (`middleware()`) keeps it fresh in front of the page.
+	 */
+	getUser(input: RequestLike | HeadersLike, options?: { fresh?: boolean }): Promise<User | null>;
 	/**
 	 * The signed-in user. Signed out: throws an `OxariumError` (`signed_out`) whose `response`
 	 * is a 401 for API calls and a redirect to the login route for page loads.
 	 * `fresh: true` asks the sign-in host, so a ban or sign-out counts at once.
 	 */
-	requireUser(input: RequestLike, options?: { fresh?: boolean }): Promise<User>;
+	requireUser(input: RequestLike | HeadersLike, options?: { fresh?: boolean }): Promise<User>;
 	/**
 	 * Adds the cookies a refresh produced during this request to its response. Needed with
 	 * plain `Request`/`Response`; a Hono context gets them by itself.
 	 */
 	respond(input: RequestLike, response: Response): Response;
 	/**
-	 * Next.js `middleware`: keeps the session fresh on every matched request and turns
-	 * signed-out visitors away from `protect`ed paths.
+	 * Next.js proxy (`proxy.js`; `middleware.js` before Next.js 16): keeps the session fresh on
+	 * every matched request, hands the refreshed cookie to the page that renders in the same
+	 * request, and turns signed-out visitors away from `protect`ed paths.
 	 */
 	middleware(options?: { protect?: string[] | ((pathname: string) => boolean) }): (request: Request) => Promise<Response>;
 }
 
-const toRequest = (input: RequestLike): Request => (input instanceof Request ? input : input.req.raw);
+const headersOnly = (input: RequestLike | HeadersLike): input is HeadersLike =>
+	!(input instanceof Request) && !('req' in input) && typeof (input as HeadersLike).get === 'function';
+const toRequest = (input: RequestLike | HeadersLike): Request => {
+	if (input instanceof Request) return input;
+	if (headersOnly(input)) return new Request('http://localhost/', { headers: { cookie: input.get('cookie') ?? '' } });
+	return input.req.raw;
+};
 
 /**
  * Where to return to: a path of this app, or a URL on one of the `origins` given. Anything else
@@ -149,7 +166,9 @@ export function createAuth(
 
 	/** Cookies to set on the response of a request, when it has no response to write to yet. */
 	const pending = new WeakMap<Request, string[]>();
-	function setCookies(input: RequestLike, values: string[]): void {
+	function setCookies(input: RequestLike | HeadersLike, values: string[]): void {
+		// Headers alone have no response: the browser keeps what it has.
+		if (headersOnly(input)) return;
 		const context = input as { header?: (name: string, value: string, options?: { append?: boolean }) => void };
 		if (!(input instanceof Request) && typeof context.header === 'function') {
 			for (const value of values) context.header('set-cookie', value, { append: true });
@@ -219,13 +238,13 @@ export function createAuth(
 		return result;
 	}
 
-	async function current(input: RequestLike): Promise<{ session: Session; claims: JwtClaims } | null> {
+	async function current(input: RequestLike | HeadersLike): Promise<{ session: Session; claims: JwtClaims } | null> {
 		const request = toRequest(input);
 		const cookies = readCookies(request.headers.get('cookie'));
 		let session = await seal().session.open<Session>(readChunked(SESSION_COOKIE, cookies));
 		if (!session || typeof session.at !== 'string') return null;
 
-		if (session.exp - now() < REFRESH_BEFORE && session.rt) {
+		if (session.exp - now() < REFRESH_BEFORE && session.rt && !headersOnly(input)) {
 			let renewed: Session | null;
 			try {
 				renewed = await refresh(session);
@@ -448,7 +467,21 @@ export function createAuth(
 				const user = await auth.getUser(request);
 				if (!user && guarded(new URL(request.url).pathname)) return auth.respond(request, signedOut(request).response!);
 				// What NextResponse.next() sends: continue to the route.
-				return auth.respond(request, new Response(null, { headers: { 'x-middleware-next': '1' } }));
+				const headers = new Headers({ 'x-middleware-next': '1' });
+				const refreshed = pending.get(request);
+				if (refreshed?.length) {
+					// What NextResponse.next({ request: { headers } }) sends: the page rendered by this
+					// same request reads the refreshed session instead of the one the browser sent.
+					const forwarded = new Headers(request.headers);
+					forwarded.set('cookie', applySetCookies(request.headers.get('cookie'), refreshed));
+					const names: string[] = [];
+					for (const [name, value] of forwarded) {
+						headers.set(`x-middleware-request-${name}`, value);
+						names.push(name);
+					}
+					headers.set('x-middleware-override-headers', names.join(','));
+				}
+				return auth.respond(request, new Response(null, { headers }));
 			};
 		}
 	};
