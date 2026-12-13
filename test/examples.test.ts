@@ -40,9 +40,27 @@ const examples: Example[] = [
 				'/api/me': await example('nextjs/app/api/me/route.js'),
 				'/api/report': await example('nextjs/app/api/report/route.js')
 			};
-			return (request) => {
-				const handler = routes[new URL(request.url).pathname]?.[request.method];
-				return handler ? handler(request) : new Response(null, { status: 404 });
+			const { proxy } = await example<{ proxy: App }>('nextjs/proxy.js');
+			const { loadMe } = await example<{ loadMe: (headers: Headers) => Promise<unknown> }>('nextjs/lib/me.js');
+			// What Next.js does with `proxy.js`: it runs first; the route or page then sees the
+			// request headers it forwarded, and its cookies are added to the answer.
+			return async (request) => {
+				const passed = await proxy(request);
+				if (passed.headers.get('x-middleware-next') !== '1') return passed;
+				const override = passed.headers.get('x-middleware-override-headers');
+				const headers = override
+					? new Headers(override.split(',').map((name): [string, string] => [name, passed.headers.get(`x-middleware-request-${name}`)!]))
+					: request.headers;
+				const { pathname } = new URL(request.url);
+				const handler = routes[pathname]?.[request.method];
+				const response = handler
+					? await handler(new Request(request, { headers }))
+					: pathname === '/' // `app/page.js`, a server component: it has the headers only.
+						? Response.json(await loadMe(headers))
+						: new Response(null, { status: 404 });
+				const out = new Response(response.body, response);
+				for (const value of passed.headers.getSetCookie()) out.headers.append('set-cookie', value);
+				return out;
 			};
 		}
 	},
@@ -175,5 +193,49 @@ describe.each(examples)('example: $name', (example) => {
 		const started = await browser(`${example.base}/auth/login?return_to=https://evil.example/`);
 		const finished = await browser(new URL(mock.authorize(started.headers.get('location')!, user)).href.replace(example.origin, ''));
 		expect(finished.headers.get('location')).toBe(example.page);
+	});
+});
+
+describe('example: nextjs, the page', () => {
+	it('is rendered with a session the proxy refreshed in the same request', async () => {
+		const mock = await createMock();
+		const user = mock.addUser();
+		const jar = new Jar();
+		vi.useFakeTimers({ now: mock.now(), toFake: ['Date'] });
+		vi.stubGlobal('fetch', mock.fetch);
+		vi.stubEnv('OXARIUM_AUTH_ISSUER', ISSUER);
+		vi.stubEnv('OXARIUM_CLIENT_ID', CLIENT_ID);
+		vi.stubEnv('OXARIUM_SECRET_KEY', SECRET_KEY);
+		vi.resetModules();
+		try {
+			const app = await examples[0]!.load();
+			const browser = async (path: string) => {
+				const response = await app(new Request(NEXT + path, { headers: jar.header ? { cookie: jar.header } : {} }));
+				jar.take(response);
+				return response;
+			};
+			expect(await (await browser('/')).json()).toEqual({ user: null });
+			const started = await browser('/auth/login');
+			const back = new URL(mock.authorize(started.headers.get('location')!, user));
+			await browser(back.pathname + back.search);
+			const before = jar.header;
+
+			// The access token ran out while the tab was idle; the next page load is one request.
+			mock.advance(600);
+			vi.setSystemTime(mock.now());
+			const refreshes = () => mock.calls.filter((call) => call.path === '/token').length;
+			const count = refreshes();
+			const page = (await (await browser('/')).json()) as { user: { email: string } | null };
+			expect(page.user?.email).toBe('rani@example.com');
+			expect(refreshes()).toBe(count + 1);
+			expect(jar.header).not.toBe(before);
+			// And the browser now holds the session the page was rendered with.
+			expect(((await (await browser('/')).json()) as typeof page).user?.email).toBe('rani@example.com');
+			expect(refreshes()).toBe(count + 1);
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
 	});
 });
