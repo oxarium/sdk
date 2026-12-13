@@ -6,7 +6,7 @@ One per template the CLI ships (`oxa init`). Each shows sign-in, a paid feature 
 
 | Example | Shape | App code |
 | --- | --- | --- |
-| [`nextjs`](nextjs) | One Next.js service: route handlers for auth, checkout and the API, a client page. | 114 lines |
+| [`nextjs`](nextjs) | One Next.js service: a proxy that keeps the session fresh, a server component that reads the user, route handlers for auth, checkout and the API. | 152 lines |
 | [`vite-hono`](vite-hono) | Two services on one hostname: a static Vite front end, and a Hono API under `/api`. | 121 lines |
 
 What the app does, in both:

@@ -92,8 +92,21 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
   sendiri (`app.example.com` dan `api.example.com`) bisa: gunakan
   `oxarium({ webOrigins: ['https://app.example.com'] })` dan panggil API dengan
   `credentials: 'include'`.
-- **Server component Next.js** tidak dapat mengatur cookie, sehingga tidak dapat memperbarui
-  sesi. Baca pengguna di route handler seperti di atas.
+- **Server component Next.js** membaca pengguna dari header permintaan:
+  `const user = await ox.auth.getUser(await headers())` (`headers` dari `next/headers`).
+  Server component tidak dapat mengatur cookie, jadi panggilan ini tidak pernah memperbarui
+  sesi. Memperbarui sesi adalah tugas proxy:
+
+  ```js
+  // proxy.js (Next.js 16; `middleware.js` yang mengekspor `middleware` di Next.js 15)
+  import { ox } from './lib/oxarium.js';
+  export const proxy = ox.auth.middleware({ protect: ['/dashboard'] }); // protect opsional
+  export const config = { matcher: ['/((?!_next/|_oxarium/|favicon.ico).*)'] };
+  ```
+
+  Proxy berjalan di depan setiap halaman dan route yang cocok, memperbarui sesi yang hampir
+  kedaluwarsa, mengatur cookie baru di browser, dan meneruskannya ke halaman yang dirender
+  oleh permintaan yang sama. Halaman di luar matcher melihat sesi kedaluwarsa sebagai keluar.
 - **Di belakang proxy** aplikasi bisa melihat alamatnya sendiri sebagai
   `http://localhost:8080`, dan sign-in akan kembali ke sana. Atur `OXARIUM_URL` (atau
   `oxarium({ appUrl })`) ke alamat publik, misalnya `https://app.example.com`.

@@ -43,7 +43,9 @@ calls and a redirect to `/auth/login?return_to=…` for page loads. `getUser` re
 In the browser: `import { login, logout } from '@oxarium/sdk/client'`.
 
 Next.js: `export const GET = ox.auth.login()` in `app/auth/login/route.ts` (same for callback and
-logout), and `export const middleware = ox.auth.middleware({ protect: ['/dashboard'] })`.
+logout), and `export const proxy = ox.auth.middleware({ protect: ['/dashboard'] })` in `proxy.js`
+(`middleware.js` exporting `middleware` before Next.js 16). The proxy refreshes the session; server
+components read it with `ox.auth.getUser(await headers())`, which never refreshes.
 A static front end with a separate API service (the Vite + Hono template): serve the API under
 `/api` of the same hostname and pass the paths as `routes` (see `examples/vite-hono`). App
 hostnames on the platform do not share cookies, so two hostnames only work on your own domain,

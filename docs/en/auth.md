@@ -91,8 +91,20 @@ That is all. Deploy, open the app, sign in.
   (`app.example.com` and `api.example.com`) they can: use
   `oxarium({ webOrigins: ['https://app.example.com'] })` and call the API with
   `credentials: 'include'`.
-- **Next.js server components** cannot set cookies, so they cannot refresh a session. Read the
-  user in route handlers, as above.
+- **Next.js server components** read the user from the request headers:
+  `const user = await ox.auth.getUser(await headers())` (`headers` from `next/headers`). They
+  cannot set cookies, so this call never refreshes a session. Refreshing is the proxy's job:
+
+  ```js
+  // proxy.js (Next.js 16; `middleware.js` exporting `middleware` on Next.js 15)
+  import { ox } from './lib/oxarium.js';
+  export const proxy = ox.auth.middleware({ protect: ['/dashboard'] }); // protect is optional
+  export const config = { matcher: ['/((?!_next/|_oxarium/|favicon.ico).*)'] };
+  ```
+
+  It runs in front of every matched page and route, refreshes a session that is about to
+  expire, sets the new cookie on the browser and hands it to the page rendered by the same
+  request. A page the matcher leaves out sees an expired session as signed out.
 - **Behind a proxy** the app may see its own address as `http://localhost:8080`, and sign-in
   would return there. Set `OXARIUM_URL` (or `oxarium({ appUrl })`) to the public address,
   e.g. `https://app.example.com`.
