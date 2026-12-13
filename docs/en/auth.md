@@ -81,8 +81,9 @@ That is all. Deploy, open the app, sign in.
   sensitive actions. Without it a session is trusted for up to 10 minutes.
 - **Store facts about a user** (plan, role): `await ox.users.setAttributes(user.id, { plan: 'pro' })`,
   read as `user.attributes.plan`. Define the attributes in the dashboard first.
-- **A static front end with its own API service** (the Vite + Hono template): the platform
-  routes `/api` of the app's hostname to the API, so the browser sees one origin. Mount the
+- **A static front end with its own API service** (the Vite + Hono template): mount the API
+  under the web service's hostname (`mount = { service = "web", path = "/api" }` in
+  `oxarium.toml`), so the browser sees one origin. Mount the
   routes under `/api`, tell the SDK with
   `oxarium({ routes: { login: '/api/auth/login', callback: '/api/auth/callback', logout: '/api/auth/logout', checkout: '/api/billing/checkout' } })`,
   and pass the same paths to the buttons: `login({ routes: { login: '/api/auth/login' } })`.

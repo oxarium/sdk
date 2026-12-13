@@ -82,8 +82,9 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
 - **Menyimpan data tentang pengguna** (paket, peran):
   `await ox.users.setAttributes(user.id, { plan: 'pro' })`, dibaca sebagai
   `user.attributes.plan`. Definisikan atributnya di dasbor terlebih dahulu.
-- **Front end statis dengan layanan API sendiri** (template Vite + Hono): platform meneruskan
-  `/api` pada hostname aplikasi ke API, sehingga browser melihat satu origin. Pasang route di
+- **Front end statis dengan layanan API sendiri** (template Vite + Hono): pasang API di
+  bawah hostname layanan web (`mount = { service = "web", path = "/api" }` di
+  `oxarium.toml`), sehingga browser melihat satu origin. Pasang route di
   bawah `/api`, beri tahu SDK dengan
   `oxarium({ routes: { login: '/api/auth/login', callback: '/api/auth/callback', logout: '/api/auth/logout', checkout: '/api/billing/checkout' } })`,
   dan berikan path yang sama ke tombol: `login({ routes: { login: '/api/auth/login' } })`.

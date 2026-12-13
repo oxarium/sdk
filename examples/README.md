@@ -22,7 +22,14 @@ What the app does, in both:
 
 To run one on Oxarium: copy it over a fresh `oxa init` of the same template, create a product
 `pro_monthly` that grants `pro` and a ledger `ai_credits` in the dashboard, and deploy. For
-`vite-hono`, route the path `/api` of the web service's hostname to the `api` service; nothing
-else is configured (no CORS, no API address at build time). The example expects the router to
-pass the path on unchanged (`/api/me` reaches the API as `/api/me`). Locally, `vite` proxies
-`/api` to the API on port 8080.
+`vite-hono`, mount the API under the web service's hostname in `oxarium.toml`:
+
+```toml
+[services.api]
+public = false
+mount = { service = "web", path = "/api" }
+```
+
+Nothing else is configured (no CORS, no API address at build time). The platform passes the
+path on unchanged (`/api/me` reaches the API as `/api/me`). Locally, `vite` proxies `/api` to
+the API on port 8080.
