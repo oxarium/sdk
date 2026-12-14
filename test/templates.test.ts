@@ -167,10 +167,9 @@ describe.skipIf(!present).each(templates)('template: $name', (t) => {
 			expect(checkout.headers.get('location')).toMatch(new RegExp(`^${ISSUER}/pay/`));
 			expect(JSON.parse(mock.calls.at(-1)!.body)).toMatchObject({ product: 'pro_monthly', user_id: user.id });
 
-			// The payment went through: the platform grants the entitlement (hasAccess caches 30 s).
+			// The payment went through: the platform grants the entitlement. The page the user comes
+			// back to says Pro at once: starting the checkout made hasAccess forget its old answer.
 			mock.entitlements.set(user.id, [{ entitlement: 'pro', expires_at: null, source: 'payment' }]);
-			mock.advance(31);
-			vi.setSystemTime(mock.now());
 			expect(await json(await me())).toMatchObject({ pro: true });
 			expect(await json(await pro())).toEqual({ message: 'Pro feature for rani@example.com' });
 		});
