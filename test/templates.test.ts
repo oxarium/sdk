@@ -128,6 +128,7 @@ describe.skipIf(!present).each(templates)('template: $name', (t) => {
 	it('runs without sign-in: the page says so, the health check answers, nothing throws', async () => {
 		await start(false);
 		expect((await browser(t.health)).status).toBe(200);
+		if (t.name === 'vite-hono') expect(await json(await browser('/api/hello'))).toMatchObject({ message: 'Hello from the Hono API' });
 		expect(await json(await browser(t.me))).toEqual({ signIn: false, user: null });
 		const login = await browser(`${t.base}/auth/login`);
 		expect(login.status).toBe(503);
