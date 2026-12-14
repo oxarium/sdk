@@ -96,6 +96,9 @@ export function createBilling(config: Config, auth: Auth): Billing {
 			});
 			const url = body.checkout_url ?? body.url;
 			if (!url) throw new OxariumError('network', 'the checkout answer has no link');
+			// The user is about to pay: the page they come back to asks again instead of showing what
+			// hasAccess remembered from before the payment.
+			if (request.user !== undefined) access.delete(userId(request.user));
 			return {
 				url,
 				expiresAt: body.expires_at ?? body.payment?.expires_at,

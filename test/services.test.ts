@@ -99,6 +99,14 @@ describe('billing', () => {
 		expect(mock.calls.length - before).toBe(2);
 	});
 
+	it('a checkout makes hasAccess ask again for that user', async () => {
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(false);
+		await ox.billing.createCheckout({ product: 'pro_monthly', user, successUrl: APP, cancelUrl: APP });
+		// Paid within the cache's 30 seconds: the page the user comes back to knows.
+		mock.entitlements.set(user.id, [{ entitlement: 'pro', expires_at: null, source: 'subscription' }]);
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(true);
+	});
+
 	it('a failed entitlement read is not cached', async () => {
 		mock.state.down = true;
 		await expect(ox.billing.hasAccess(user, 'pro')).rejects.toMatchObject({ code: 'network' });
