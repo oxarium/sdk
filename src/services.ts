@@ -53,7 +53,10 @@ export interface Billing {
 	listPayments(filter?: { user?: UserRef; status?: PaymentStatus; cursor?: string }): Promise<Page<Payment>>;
 	entitlements(user: UserRef): Promise<Entitlement[]>;
 	subscriptions(user: UserRef): Promise<Subscription[]>;
-	/** Whether the user holds the entitlement now. Answers are cached for 30 seconds per user. */
+	/**
+	 * Whether the user holds the entitlement now. A "yes" is cached for 30 seconds per user, a "no"
+	 * for 3: a user who just paid (through another replica, or before the grant landed) waits seconds.
+	 */
 	hasAccess(user: UserRef, entitlement: string): Promise<boolean>;
 	/**
 	 * `GET /billing/checkout?product=<key>`: creates a checkout for the signed-in user and
@@ -63,6 +66,8 @@ export interface Billing {
 }
 
 const ACCESS_TTL = 30_000;
+/** A cached "no" is asked again after this long. */
+const ACCESS_NO_TTL = 3_000;
 const ACCESS_CACHE_SIZE = 5_000;
 
 function list<T>(body: T[] | { data?: T[] }): T[] {
@@ -122,20 +127,24 @@ export function createBilling(config: Config, auth: Auth): Billing {
 
 		async hasAccess(user, entitlement) {
 			const id = userId(user);
-			let entry = access.get(id);
-			if (!entry || config.now() - entry.at > ACCESS_TTL) {
-				entry = { at: config.now(), list: billing.entitlements(id) };
-				access.delete(id);
-				access.set(id, entry);
-				entry.list.catch(() => access.delete(id));
-				if (access.size > ACCESS_CACHE_SIZE) access.delete(access.keys().next().value!);
+			const holds = (granted: Entitlement[]) =>
+				granted.some(
+					(grant) =>
+						grant.entitlement === entitlement &&
+						(grant.expires_at === null || Date.parse(grant.expires_at) > config.now())
+				);
+			const cached = access.get(id);
+			if (cached && config.now() - cached.at <= ACCESS_TTL) {
+				const age = config.now() - cached.at;
+				const yes = holds(await cached.list);
+				if (yes || age <= ACCESS_NO_TTL) return yes;
 			}
-			const granted = await entry.list;
-			return granted.some(
-				(grant) =>
-					grant.entitlement === entitlement &&
-					(grant.expires_at === null || Date.parse(grant.expires_at) > config.now())
-			);
+			const entry = { at: config.now(), list: billing.entitlements(id) };
+			access.delete(id);
+			access.set(id, entry);
+			entry.list.catch(() => access.delete(id));
+			if (access.size > ACCESS_CACHE_SIZE) access.delete(access.keys().next().value!);
+			return holds(await entry.list);
 		},
 
 		checkout(options = {}) {

@@ -68,7 +68,7 @@ const { url } = await ox.billing.createCheckout({
 	cancelUrl: 'https://app.example.com/pricing'
 });
 
-if (!(await ox.billing.hasAccess(user, 'pro'))) return c.redirect(url);  // cached 30 s per user
+if (!(await ox.billing.hasAccess(user, 'pro'))) return c.redirect(url);  // "yes" cached 30 s per user, "no" 3 s
 const payment = await ox.billing.getPayment(paymentId);                 // payment.status === 'paid'
 ```
 

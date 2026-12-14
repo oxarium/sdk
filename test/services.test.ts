@@ -107,6 +107,21 @@ describe('billing', () => {
 		expect(await ox.billing.hasAccess(user, 'pro')).toBe(true);
 	});
 
+	it('a "no" is trusted for 3 seconds, a "yes" for 30', async () => {
+		const before = mock.calls.length;
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(false);
+		// Granted without this process knowing: a checkout on another replica, a late notification.
+		mock.entitlements.set(user.id, [{ entitlement: 'pro', expires_at: null, source: 'subscription' }]);
+		mock.advance(2);
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(false);
+		mock.advance(2);
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(true);
+		mock.entitlements.set(user.id, []);
+		mock.advance(20);
+		expect(await ox.billing.hasAccess(user, 'pro')).toBe(true);
+		expect(mock.calls.length - before).toBe(2);
+	});
+
 	it('a failed entitlement read is not cached', async () => {
 		mock.state.down = true;
 		await expect(ox.billing.hasAccess(user, 'pro')).rejects.toMatchObject({ code: 'network' });
