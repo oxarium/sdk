@@ -109,7 +109,9 @@ await ox.analytics.track('report_exported', { user }); // server: never throws
 
 Event names match `^[a-z][a-z0-9_]{0,39}$`. The tag sets no cookie, uses no storage, sends the
 path without query or fragment, and sends nothing from automated browsers. Its source is
-`src/snippet.ts`; the build writes it to `dist/a.js` (767 bytes).
+`src/snippet.ts`; the build writes it to `dist/a.js` (about 2 KB). With analytics v2 it also
+sends engagement and Web Vitals, `track(name, props)` and `identify(accessToken)`
+(`docs/en/analytics.md`).
 
 ## Webhooks
 

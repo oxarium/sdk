@@ -9,7 +9,7 @@ penting. Tidak ada yang disimpan di browser, jadi tidak perlu banner persetujuan
 <script defer src="/_oxarium/a.js"></script>
 ```
 
-Platform menyajikan tag itu di hostname aplikasi Anda sendiri (di bawah 1 KB). Tag menghitung
+Platform menyajikan tag itu di hostname aplikasi Anda sendiri (sekitar 2 KB). Tag menghitung
 kunjungan saat halaman dimuat dan saat navigasi sisi klien (`pushState`, mundur dan maju).
 
 ## 2. Hitung event di browser
@@ -36,9 +36,9 @@ dapat merusak request tempat ia dipanggil.
 
 - Nama event: huruf kecil, angka, dan `_`, diawali huruf, paling banyak 40 karakter
   (`^[a-z][a-z0-9_]{0,39}$`). Nama lain dibuang.
-- Event hanya membawa nama: tanpa properti, tanpa teks bebas. Masukkan variannya ke dalam nama
+- Tanpa analitik v2, event hanya membawa nama: tanpa properti, tanpa teks bebas. Masukkan variannya ke dalam nama
   (`plan_pro_selected`).
-- `pageview` dikhususkan untuk tag.
+- `pageview`, `engagement`, dan `vitals` dikhususkan untuk tag.
 
 ## Yang dikirim
 
@@ -51,6 +51,31 @@ dapat merusak request tempat ia dipanggil.
 
 Tanpa cookie, tanpa `localStorage`, tanpa fingerprint. Browser otomatis (`navigator.webdriver`)
 dan halaman prerender yang tidak pernah ditampilkan tidak mengirim apa pun.
+
+## Dengan analitik v2
+
+Bila instance menjalankan analitik v2, tag yang sama juga mengirim:
+
+- `title` halaman, lebar layar, dan bahasa browser bersama tiap kunjungan halaman;
+- `utm_term` dan `utm_content`;
+- saat kunjungan halaman berakhir (pindah halaman, atau tab ditutup): satu event `engagement`
+  berisi lama halaman terlihat, dan sekali per pemuatan satu event `vitals` (LCP, INP, CLS,
+  TTFB) yang diukur dengan `PerformanceObserver` milik browser sendiri.
+
+Dua panggilan tambahan:
+
+```js
+// Properti: paling banyak 30 kunci seperti nama event; masing-masing string (≤ 200 karakter), angka, atau boolean.
+window.oxarium.track('plan_selected', { plan: 'pro', seats: 3 });
+
+// Kaitkan kunjungan dengan pengguna yang sudah masuk: berikan access token auth Oxarium.
+window.oxarium.identify(accessToken);
+```
+
+`identify` mengirim token sekali per kunjungan halaman. Platform memeriksanya dan hanya
+menyimpan ID pengguna, tidak pernah tokennya; token yang tidak valid atau kedaluwarsa membuat
+kunjungan tetap anonim. Tag menyimpan token di memori untuk halaman itu saja. Tanpa v2,
+field dan panggilan ini diabaikan.
 
 ## Memeriksa hasilnya
 

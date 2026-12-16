@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 const budgets = [
-	// The contract's hard limit for the tag is 1.5 KiB (1536 B) raw; ours is tighter.
-	{ name: 'analytics tag (dist/a.js)', file: 'dist/a.js', raw: 900, gzip: 560 },
+	// The contract's hard limit for the tag is 3 KiB (3072 B) raw with v2; ours is tighter.
+	{ name: 'analytics tag (dist/a.js)', file: 'dist/a.js', raw: 2300, gzip: 1250 },
 	{ name: '@oxarium/sdk/client', entry: 'dist/client.js', raw: 850, gzip: 500 },
 	{ name: '@oxarium/sdk/jwt', entry: 'dist/jwt.js', raw: 3200, gzip: 1700 },
 	{ name: '@oxarium/sdk/webhooks', entry: 'dist/webhooks.js', raw: 4200, gzip: 2100 },

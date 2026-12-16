@@ -9,7 +9,7 @@ interface Beacon {
 }
 
 /** Runs the analytics tag in a stand-in for a page and collects what it sends. */
-async function page(options: { url: string; referrer?: string; webdriver?: boolean; prerendering?: boolean }) {
+async function page(options: { url: string; referrer?: string; webdriver?: boolean; prerendering?: boolean; hidden?: boolean }) {
 	const source = (await transform(readFileSync('src/snippet.ts', 'utf8'), { loader: 'ts', minify: true })).code;
 	const beacons: Beacon[] = [];
 	const listeners = new Map<string, () => void>();
@@ -17,6 +17,8 @@ async function page(options: { url: string; referrer?: string; webdriver?: boole
 	const storage = vi.fn();
 	const document = {
 		referrer: options.referrer ?? '',
+		title: 'Pricing — Shop',
+		visibilityState: options.hidden ? 'hidden' : 'visible',
 		prerendering: options.prerendering ?? false,
 		addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
 		set cookie(_: string) {
@@ -28,9 +30,10 @@ async function page(options: { url: string; referrer?: string; webdriver?: boole
 			location.href = new URL(to, location.href).href;
 		}
 	};
-	const window: Record<string, unknown> = {};
+	const window: Record<string, unknown> = { screen: { width: 390 } };
 	const navigator = {
 		webdriver: options.webdriver ?? false,
+		language: 'id-ID',
 		sendBeacon: (url: string, body: string) => beacons.push({ url, body: JSON.parse(body) as Record<string, unknown> })
 	};
 	const addEventListener = (name: string, listener: () => void) => listeners.set(name, listener);
@@ -38,7 +41,8 @@ async function page(options: { url: string; referrer?: string; webdriver?: boole
 	new Function('window', 'document', 'navigator', 'location', 'history', 'addEventListener', 'localStorage', 'sessionStorage', source)(
 		window, document, navigator, location, history, addEventListener, trap, trap
 	);
-	return { beacons, history, listeners, location, document, storage, oxarium: window.oxarium as { track(name: string): void } | undefined };
+	const oxarium = window.oxarium as { track(name: string, props?: Record<string, unknown>): void; identify(token?: string): void } | undefined;
+	return { beacons, history, listeners, location, document, storage, oxarium };
 }
 
 describe('analytics tag', () => {
@@ -50,7 +54,17 @@ describe('analytics tag', () => {
 		expect(beacons).toEqual([
 			{
 				url: '/_oxarium/e',
-				body: { name: 'pageview', path: '/pricing', referrer: 'www.google.com', utm_source: 'newsletter', utm_medium: 'email', utm_campaign: 'launch' }
+				body: {
+					name: 'pageview',
+					path: '/pricing',
+					referrer: 'www.google.com',
+					utm_source: 'newsletter',
+					utm_medium: 'email',
+					utm_campaign: 'launch',
+					title: 'Pricing — Shop',
+					screen: 390,
+					language: 'id-ID'
+				}
 			}
 		]);
 		expect(JSON.stringify(beacons)).not.toMatch(/secret|private|plans/);
@@ -72,7 +86,8 @@ describe('analytics tag', () => {
 		history.pushState(null, '', '/projects?tab=2');
 		location.href = 'https://app.example.test/';
 		listeners.get('popstate')!();
-		expect(beacons.map((b) => b.body.path)).toEqual(['/', '/projects', '/']);
+		const views = beacons.filter((b) => b.body.name === 'pageview');
+		expect(views.map((b) => b.body.path)).toEqual(['/', '/projects', '/']);
 	});
 
 	it('track() sends custom events with valid names only', async () => {
@@ -82,6 +97,76 @@ describe('analytics tag', () => {
 		oxarium!.track('pageview');
 		oxarium!.track('x'.repeat(41));
 		expect(beacons.map((b) => b.body.name)).toEqual(['pageview', 'signup_clicked']);
+	});
+
+	it('track() keeps valid properties only', async () => {
+		const { beacons, oxarium } = await page({ url: 'https://app.example.test/' });
+		oxarium!.track('purchase_clicked', { plan: 'pro', seats: 3, yearly: true, 'Bad Key': 1, nested: { a: 1 }, nan: NaN, long: 'x'.repeat(300) });
+		oxarium!.track('engagement');
+		expect(beacons.map((b) => b.body.name)).toEqual(['pageview', 'purchase_clicked']);
+		expect(beacons[1]!.body.props).toEqual({ plan: 'pro', seats: 3, yearly: true, long: 'x'.repeat(200) });
+		expect(beacons[1]!.body.title).toBeUndefined();
+	});
+
+	it('identify() sends the token once per page view, never stored', async () => {
+		const { beacons, history, oxarium, storage } = await page({ url: 'https://app.example.test/' });
+		oxarium!.identify('eyJh.eyJz.c2ln');
+		oxarium!.track('signup');
+		oxarium!.track('onboarding_done');
+		history.pushState(null, '', '/app');
+		const sent = beacons.filter((b) => b.body.name !== 'engagement');
+		expect(sent.map((b) => [b.body.name, b.body.identity])).toEqual([
+			['pageview', undefined],
+			['signup', 'eyJh.eyJz.c2ln'],
+			['onboarding_done', undefined],
+			['pageview', 'eyJh.eyJz.c2ln']
+		]);
+		oxarium!.identify();
+		oxarium!.track('signed_out');
+		expect(beacons.at(-1)!.body.identity).toBeUndefined();
+		expect(storage).not.toHaveBeenCalled();
+	});
+
+	it('sends engaged time per page view and this load\'s vitals once, when the page ends', async () => {
+		vi.useFakeTimers();
+		const observers = new Map<string, (list: { getEntries(): unknown[] }) => void>();
+		vi.stubGlobal(
+			'PerformanceObserver',
+			class {
+				constructor(private f: (list: { getEntries(): unknown[] }) => void) {}
+				observe(o: { type: string }) {
+					observers.set(o.type, this.f);
+				}
+			}
+		);
+		try {
+			const { beacons, document, history, listeners } = await page({ url: 'https://app.example.test/' });
+			const emit = (type: string, ...entries: unknown[]) => observers.get(type)!({ getEntries: () => entries });
+			emit('largest-contentful-paint', { startTime: 900.4 }, { startTime: 1800.6 });
+			emit('layout-shift', { value: 0.05, hadRecentInput: false }, { value: 0.5, hadRecentInput: true }, { value: 0.02 });
+			emit('event', { duration: 120 }, { duration: 64 });
+			emit('navigation', { responseStart: 210.2 });
+			vi.advanceTimersByTime(3000);
+			// Hidden for a while: not engaged.
+			document.visibilityState = 'hidden';
+			listeners.get('visibilitychange')!();
+			vi.advanceTimersByTime(60_000);
+			document.visibilityState = 'visible';
+			listeners.get('visibilitychange')!();
+			vi.advanceTimersByTime(1000);
+			history.pushState(null, '', '/next');
+			vi.advanceTimersByTime(2000);
+			listeners.get('pagehide')!();
+			const ends = beacons.filter((b) => b.body.name !== 'pageview').map((b) => b.body);
+			expect(ends).toEqual([
+				{ name: 'engagement', path: '/', engaged_ms: 4000 },
+				{ name: 'vitals', path: '/', lcp_ms: 1801, cls: 0.07, inp_ms: 120, ttfb_ms: 210 },
+				{ name: 'engagement', path: '/next', engaged_ms: 2000 }
+			]);
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('sends nothing from automated browsers, and waits while prerendering', async () => {
