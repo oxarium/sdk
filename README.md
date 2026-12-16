@@ -10,6 +10,8 @@ Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
 npm install @oxarium/sdk
 ```
 
+Using Oxarium? Start at **[oxarium/oxarium](https://github.com/oxarium/oxarium)**: installation, documentation and issues.
+
 An app deployed on Oxarium already has `OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID` and
 `OXARIUM_SECRET_KEY`. Elsewhere, set them or pass `{ issuer, clientId, secretKey }`.
 On edge runtimes pass the bindings: `oxarium({ env })`.
@@ -168,3 +170,7 @@ bun test/smoke.ts
 ```
 
 Size budgets live in `scripts/size.mjs` and fail CI when exceeded.
+
+## Licence
+
+Not chosen yet. Until a `LICENSE` file is added, no licence is granted.
