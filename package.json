@@ -2,7 +2,7 @@
 	"name": "@oxarium/sdk",
 	"version": "0.1.0",
 	"description": "Auth, billing, ledger, analytics and webhooks for apps on Oxarium",
-	"license": "UNLICENSED",
+	"license": "Apache-2.0",
 	"type": "module",
 	"sideEffects": false,
 	"engines": {
