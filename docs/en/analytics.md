@@ -71,6 +71,9 @@ window.oxarium.track('plan_selected', { plan: 'pro', seats: 3 });
 window.oxarium.identify(accessToken);
 ```
 
+On the server, with v2: `ox.analytics.track('plan_bought', { user, props: { plan: 'pro' },
+revenue: { minor: 150000, currency: 'IDR' } })` keeps the properties and the amount (minor units).
+
 `identify` sends the token once per page view. The platform checks it and keeps only the user
 id, never the token; an invalid or expired token leaves the visit anonymous. The tag keeps the
 token in memory for the page only. Without v2 these fields and calls are ignored.

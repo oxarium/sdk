@@ -243,8 +243,18 @@ export interface Analytics {
 	/**
 	 * Counts a custom event from the server (`^[a-z][a-z0-9_]{0,39}$`). Never throws: counting
 	 * must not break the request it happens in. Resolves `false` when it was not recorded.
+	 * With analytics v2, `props` (up to 30 keys like event names; a string, number or boolean
+	 * each) and a payment's `revenue` are kept too; without v2 they are ignored.
 	 */
-	track(name: string, options?: { user?: UserRef }): Promise<boolean>;
+	track(
+		name: string,
+		options?: {
+			user?: UserRef;
+			props?: Record<string, string | number | boolean>;
+			/** In minor units (cents, or rupiah for IDR), with its ISO 4217 code. */
+			revenue?: { minor: number; currency: string };
+		}
+	): Promise<boolean>;
 }
 
 export const EVENT_NAME = /^[a-z][a-z0-9_]{0,39}$/;
@@ -255,7 +265,13 @@ export function createAnalytics(config: Config): Analytics {
 			if (!EVENT_NAME.test(name)) return false;
 			try {
 				await api(config, 'POST', '/v1/events', {
-					body: { name, user_id: options.user === undefined ? undefined : userId(options.user) }
+					body: {
+						name,
+						user_id: options.user === undefined ? undefined : userId(options.user),
+						props: options.props,
+						revenue_minor: options.revenue?.minor,
+						currency: options.revenue?.currency
+					}
 				});
 				return true;
 			} catch {

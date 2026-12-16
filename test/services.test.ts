@@ -209,6 +209,8 @@ describe('analytics', () => {
 		expect(mock.events).toEqual([{ name: 'report_exported', user_id: user.id }]);
 		expect(await ox.analytics.track('Bad Name')).toBe(false);
 		expect(mock.events).toHaveLength(1);
+		expect(await ox.analytics.track('plan_bought', { user, props: { plan: 'pro' }, revenue: { minor: 150000, currency: 'IDR' } })).toBe(true);
+		expect(mock.events[1]).toEqual({ name: 'plan_bought', user_id: user.id, props: { plan: 'pro' }, revenue_minor: 150000, currency: 'IDR' });
 		mock.state.down = true;
 		expect(await ox.analytics.track('report_exported')).toBe(false);
 	});

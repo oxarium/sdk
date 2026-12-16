@@ -72,6 +72,9 @@ window.oxarium.track('plan_selected', { plan: 'pro', seats: 3 });
 window.oxarium.identify(accessToken);
 ```
 
+Di server, dengan v2: `ox.analytics.track('plan_bought', { user, props: { plan: 'pro' },
+revenue: { minor: 150000, currency: 'IDR' } })` menyimpan properti dan nominalnya (dalam satuan terkecil).
+
 `identify` mengirim token sekali per kunjungan halaman. Platform memeriksanya dan hanya
 menyimpan ID pengguna, tidak pernah tokennya; token yang tidak valid atau kedaluwarsa membuat
 kunjungan tetap anonim. Tag menyimpan token di memori untuk halaman itu saja. Tanpa v2,
