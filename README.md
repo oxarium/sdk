@@ -173,4 +173,4 @@ Size budgets live in `scripts/size.mjs` and fail CI when exceeded.
 
 ## Licence
 
-Not chosen yet. Until a `LICENSE` file is added, no licence is granted.
+[Apache License 2.0](LICENSE) (`Apache-2.0`). Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
