@@ -1,10 +1,15 @@
 # @oxarium/sdk
 
+[![ci](https://github.com/oxarium/sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/oxarium/sdk/actions/workflows/ci.yml)
+
 Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
 
 - TypeScript, ESM, types included. No runtime dependencies: everything is Web Crypto and `fetch`.
 - Runs on Node 20+, Bun, Deno and edge runtimes. Handlers take a Web `Request` and return a `Response`.
 - The browser never holds a token or a key. The session is an encrypted, `HttpOnly` cookie.
+
+**Status:** early development, version 0.1, not yet published to npm. The API may still change
+before 1.0.
 
 ```sh
 npm install @oxarium/sdk
