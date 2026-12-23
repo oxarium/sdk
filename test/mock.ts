@@ -245,6 +245,8 @@ export async function createMock() {
 				reason: request.reason,
 				reference: request.reference ?? null,
 				payment_id: null,
+				project_id: 'project-mock',
+				actor: 'project backend',
 				replayed: false,
 				created_at: new Date(time).toISOString()
 			};

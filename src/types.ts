@@ -83,9 +83,17 @@ export interface LedgerEntry {
 	/** Integer of the ledger's smallest step. */
 	amount: number;
 	balance_after: number;
-	reason: string;
+	/**
+	 * `reason`, `reference`, `payment_id`, `project_id` and `actor` are `null` for an entry that
+	 * your project did not make (another project, a payment there, an admin).
+	 */
+	reason: string | null;
 	reference: string | null;
 	payment_id: string | null;
+	/** The project that made the entry. */
+	project_id: string | null;
+	/** `project backend`, `payment`, or an admin's display name. */
+	actor: string | null;
 	/** `true` when this idempotency key had already been applied: nothing moved this time. */
 	replayed: boolean;
 	created_at: string;
