@@ -130,7 +130,8 @@ app.post('/webhooks/oxarium', ox.webhooks.handler({
 ```
 
 The handler checks the Ed25519 signature over `<X-Timestamp>.<raw body>`, refuses timestamps older
-than 5 minutes, and skips an event id it has already handled (answering 200). A handler that
+than 5 minutes, refuses an event of the other kind of environment (`OXARIUM_ENVIRONMENT_KIND`, or
+`environment` outside Oxarium), and skips an event id it has already handled (answering 200). A handler that
 throws answers 500, so the delivery is retried. The default memory of handled ids is per process:
 with several instances pass `{ store }` backed by a table with a unique event id.
 
@@ -138,7 +139,7 @@ Without a framework, or with keys pinned from the dashboard instead of fetched:
 
 ```ts
 import { createWebhookVerifier } from '@oxarium/sdk/webhooks';
-const verifier = createWebhookVerifier({ keys: [{ key_id: 'wk-1', public_key: '…' }] });
+const verifier = createWebhookVerifier({ keys: [{ key_id: 'wk-1', public_key: '…' }], environment: 'production' });
 const event = await verifier.verify(rawBody, request.headers);   // the bytes as received
 ```
 

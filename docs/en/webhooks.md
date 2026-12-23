@@ -27,6 +27,7 @@ The handler:
 - checks the Ed25519 signature over the exact bytes received, with the project's public keys
   (fetched from the sign-in host and cached);
 - refuses calls older than 5 minutes;
+- refuses an event of the other kind of environment (see below);
 - answers 200 without running your code for an event id it has already handled;
 - answers 500 when your code throws, so Oxarium tries again later.
 
@@ -60,6 +61,19 @@ The dashboard's Webhooks page sends a test event and shows each delivery with yo
 
 Every event has `id`, `type`, `created_at`, `environment` and `data`.
 
+## Production and previews
+
+A preview signs its events with a key of its own, and every event says which kind of environment
+it comes from (`environment`: `production` or `preview`). The handler refuses an event of the
+other kind as it refuses a wrong signature, so a preview's test payment never runs production's
+code. On Oxarium the kind is read from `OXARIUM_ENVIRONMENT_KIND`. Anywhere else, give it:
+
+```js
+const ox = oxarium({ environment: 'production' });
+```
+
+Without it, verifying throws `configuration` and the handler answers 503.
+
 ## Without the handler
 
 On a framework that gives you the raw body yourself:
@@ -73,7 +87,10 @@ To verify without the secret key, or with keys pinned from the dashboard instead
 ```js
 import { createWebhookVerifier } from '@oxarium/sdk/webhooks';
 
-const verifier = createWebhookVerifier({ keys: [{ key_id: 'wk-1', public_key: '…' }] });
+const verifier = createWebhookVerifier({
+  keys: [{ key_id: 'wk-1', public_key: '…' }],
+  environment: 'production', // the kind of the environment whose Webhooks page the keys came from
+});
 const event = await verifier.verify(rawBody, request.headers);
 ```
 

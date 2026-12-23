@@ -27,6 +27,7 @@ Handler ini:
 - memeriksa tanda tangan Ed25519 atas byte yang diterima persis, dengan kunci publik proyek
   (diambil dari host sign-in lalu di-cache);
 - menolak panggilan yang lebih tua dari 5 menit;
+- menolak event dari jenis environment yang lain (lihat di bawah);
 - menjawab 200 tanpa menjalankan kode Anda untuk id event yang sudah ditangani;
 - menjawab 500 saat kode Anda melempar error, sehingga Oxarium mencoba lagi nanti.
 
@@ -62,6 +63,20 @@ aplikasi Anda.
 
 Setiap event memiliki `id`, `type`, `created_at`, `environment`, dan `data`.
 
+## Production dan preview
+
+Preview menandatangani event-nya dengan kunci sendiri, dan setiap event menyebut jenis
+environment asalnya (`environment`: `production` atau `preview`). Handler menolak event dari jenis
+yang lain seperti menolak tanda tangan yang salah, jadi pembayaran uji di preview tidak pernah
+menjalankan kode production. Di Oxarium jenisnya dibaca dari `OXARIUM_ENVIRONMENT_KIND`. Di tempat
+lain, berikan sendiri:
+
+```js
+const ox = oxarium({ environment: 'production' });
+```
+
+Tanpa itu, verifikasi melempar `configuration` dan handler menjawab 503.
+
 ## Tanpa handler
 
 Di framework yang memberi Anda body mentah:
@@ -76,7 +91,10 @@ diambil:
 ```js
 import { createWebhookVerifier } from '@oxarium/sdk/webhooks';
 
-const verifier = createWebhookVerifier({ keys: [{ key_id: 'wk-1', public_key: '…' }] });
+const verifier = createWebhookVerifier({
+  keys: [{ key_id: 'wk-1', public_key: '…' }],
+  environment: 'production', // jenis environment yang halaman Webhooks-nya memberi kunci itu
+});
 const event = await verifier.verify(rawBody, request.headers);
 ```
 
