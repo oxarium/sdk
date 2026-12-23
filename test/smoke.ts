@@ -9,7 +9,15 @@ function assert(condition: unknown, what: string): asserts condition {
 
 const mock = await createMock();
 const user = mock.addUser();
-const ox = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, fetch: mock.fetch, now: mock.now });
+const ox = oxarium({
+	issuer: ISSUER,
+	clientId: CLIENT_ID,
+	secretKey: SECRET_KEY,
+	appUrl: APP,
+	environment: 'production',
+	fetch: mock.fetch,
+	now: mock.now
+});
 
 // Sign-in with PKCE, sealed session cookie.
 const jar = new Jar();

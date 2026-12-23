@@ -56,6 +56,8 @@ export function oxarium(options: OxariumOptions & { webhookKeys?: WebhookKey[] }
 		issuer: config.issuer,
 		clientId: config.clientId,
 		keys: options.webhookKeys,
+		environment: options.environment,
+		env: options.env,
 		fetch: config.fetch,
 		now: config.now
 	});
@@ -94,4 +96,4 @@ export type {
 	WebhookEvent,
 	WebhookEventType
 } from './types.js';
-export { memoryEventStore, type EventStore, type WebhookHandlers, type WebhookKey } from './webhooks.js';
+export { memoryEventStore, type EnvironmentKind, type EventStore, type WebhookHandlers, type WebhookKey } from './webhooks.js';

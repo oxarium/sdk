@@ -5,6 +5,8 @@ export interface OxariumOptions {
 	issuer?: string;
 	/** The project's client id. Default: `OXARIUM_CLIENT_ID`. */
 	clientId?: string;
+	/** `production` or `preview`, for webhooks. Default: `OXARIUM_ENVIRONMENT_KIND`. */
+	environment?: 'production' | 'preview';
 	/** The environment's secret key (`oxs_…`). Default: `OXARIUM_SECRET_KEY`. Server only. */
 	secretKey?: string;
 	/** Public address of this app, e.g. `https://app.example.com`. Default: `OXARIUM_URL`, else the request's origin. */

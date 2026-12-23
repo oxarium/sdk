@@ -38,6 +38,9 @@ export async function createMock() {
 	let kid = 'key-1';
 	const webhookKey = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair;
 	const webhookPublic = base64(new Uint8Array(await crypto.subtle.exportKey('raw', webhookKey.publicKey)));
+	// A preview's events are signed with a key of their own, published at `…/preview`.
+	const previewKey = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+	const previewPublic = base64(new Uint8Array(await crypto.subtle.exportKey('raw', previewKey.publicKey)));
 
 	const users = new Map<string, MockUser>();
 	const codes = new Map<string, Code>();
@@ -49,7 +52,7 @@ export async function createMock() {
 	const payments = new Map<string, Record<string, unknown>>();
 	const events: Record<string, unknown>[] = [];
 	const calls: { method: string; path: string; headers: Headers; body: string }[] = [];
-	const state = { jwksFetches: 0, webhookKeyFetches: 0, tokenCalls: 0, down: false, accessLifetime: 600 };
+	const state = { jwksFetches: 0, webhookKeyFetches: 0, previewKeyFetches: 0, tokenCalls: 0, down: false, accessLifetime: 600 };
 	let counter = 0;
 	const id = (prefix: string) => `${prefix}_${++counter}`;
 
@@ -119,6 +122,10 @@ export async function createMock() {
 		if (path === `/.well-known/oxarium-webhook-keys/${CLIENT_ID}`) {
 			state.webhookKeyFetches++;
 			return json({ keys: [{ key_id: 'wk-1', public_key: webhookPublic, created_at: '2026-12-01T00:00:00Z', retires_at: null }] });
+		}
+		if (path === `/.well-known/oxarium-webhook-keys/${CLIENT_ID}/preview`) {
+			state.previewKeyFetches++;
+			return json({ keys: [{ key_id: 'wkp-1', public_key: previewPublic, created_at: '2026-12-01T00:00:00Z', retires_at: null }] });
 		}
 		if (path === '/token' && method === 'POST') {
 			state.tokenCalls++;
@@ -331,26 +338,41 @@ export async function createMock() {
 			kid = `rotated-${++counter}`;
 		},
 		/** A delivery as the platform sends it. */
-		async webhook(type: string, data: Record<string, unknown>, options: { at?: number; keyId?: string | null; id?: string } = {}) {
+		async webhook(
+			type: string,
+			data: Record<string, unknown>,
+			options: {
+				at?: number;
+				keyId?: string | null;
+				id?: string;
+				/** The event's `environment`; default production. */
+				environment?: 'production' | 'preview';
+				/** Whose key signs it; default the event's environment. */
+				signer?: 'production' | 'preview';
+			} = {}
+		) {
+			const environment = options.environment ?? 'production';
+			const signer = options.signer ?? environment;
 			const event = {
 				id: options.id ?? id('evt'),
 				type,
 				created_at: new Date(time).toISOString(),
 				workspace_id: 'ws_1',
 				project_id: 'prj_1',
-				environment: 'production',
+				environment,
 				data
 			};
 			const body = JSON.stringify(event);
 			const timestamp = String(options.at ?? seconds());
-			const signature = await crypto.subtle.sign({ name: 'Ed25519' }, webhookKey.privateKey, utf8(`${timestamp}.${body}`));
+			const key = signer === 'preview' ? previewKey : webhookKey;
+			const signature = await crypto.subtle.sign({ name: 'Ed25519' }, key.privateKey, utf8(`${timestamp}.${body}`));
 			const headers: Record<string, string> = {
 				'content-type': 'application/json',
 				'x-event-id': event.id,
 				'x-timestamp': timestamp,
 				'x-signature': base64(new Uint8Array(signature))
 			};
-			if (options.keyId !== null) headers['x-signature-key'] = options.keyId ?? 'wk-1';
+			if (options.keyId !== null) headers['x-signature-key'] = options.keyId ?? (signer === 'preview' ? 'wkp-1' : 'wk-1');
 			return { event, body, headers };
 		}
 	};

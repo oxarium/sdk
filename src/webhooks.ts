@@ -17,7 +17,17 @@ export interface EventStore {
 	add(id: string): void | Promise<void>;
 }
 
+/** The two kinds of environment. A preview's events are signed with a key of its own. */
+export type EnvironmentKind = 'production' | 'preview';
+
 export interface WebhookVerifierOptions {
+	/**
+	 * The kind of environment this app runs in; events of the other kind are refused. Default:
+	 * `OXARIUM_ENVIRONMENT_KIND`, which Oxarium sets. Give it when the app runs elsewhere.
+	 */
+	environment?: EnvironmentKind;
+	/** Where `OXARIUM_ENVIRONMENT_KIND` is read from. Default: `process.env`. */
+	env?: Record<string, string | undefined>;
 	/** Sign-in host of the workspace; the project's keys are read from it. */
 	issuer?: string;
 	clientId?: string;
@@ -69,6 +79,11 @@ export function createWebhookVerifier(options: WebhookVerifierOptions): WebhookV
 	let loadedAt = -Infinity;
 	let pending: Promise<void> | undefined;
 	const pinned = options.keys;
+	const given =
+		options.environment ??
+		(options.env ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env)
+			?.OXARIUM_ENVIRONMENT_KIND;
+	const kind = given === 'production' || given === 'preview' ? given : undefined;
 
 	async function load(): Promise<void> {
 		let list: WebhookKey[];
@@ -79,7 +94,9 @@ export function createWebhookVerifier(options: WebhookVerifierOptions): WebhookV
 				throw new OxariumError('configuration', 'webhooks need keys, or an issuer and a client id');
 			}
 			try {
-				const url = `${options.issuer}/.well-known/oxarium-webhook-keys/${encodeURIComponent(options.clientId)}`;
+				const url = `${options.issuer}/.well-known/oxarium-webhook-keys/${encodeURIComponent(options.clientId)}${
+					kind === 'preview' ? '/preview' : ''
+				}`;
 				const response = await fetcher(url, { headers: { accept: 'application/json' }, redirect: 'error' });
 				if (!response.ok) throw new Error(`HTTP ${response.status}`);
 				const body = (await response.json()) as { keys?: WebhookKey[] } | WebhookKey[];
@@ -113,6 +130,13 @@ export function createWebhookVerifier(options: WebhookVerifierOptions): WebhookV
 
 	return {
 		async verify(body, headers) {
+			// Thrown, not refused: a delivery is not at fault when the app does not know its kind.
+			if (!kind) {
+				throw new OxariumError(
+					'configuration',
+					given ? `unknown environment kind: ${given}` : 'webhooks need the environment kind (OXARIUM_ENVIRONMENT_KIND)'
+				);
+			}
 			const raw = typeof body === 'string' ? utf8(body) : new Uint8Array(body);
 			if (raw.length > MAX_BODY) throw refuse('body too large');
 			const eventId = header(headers, 'x-event-id');
@@ -154,6 +178,8 @@ export function createWebhookVerifier(options: WebhookVerifierOptions): WebhookV
 			if (!event || typeof event !== 'object' || typeof event.type !== 'string') throw refuse('not an event');
 			// The id that makes deliveries idempotent must be the signed one.
 			if (event.id !== eventId) throw refuse('event id mismatch');
+			// A preview's event at production, or the other way round.
+			if (event.environment !== kind) throw refuse('environment mismatch');
 			return event;
 		}
 	};
