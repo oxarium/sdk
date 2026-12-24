@@ -203,6 +203,27 @@ describe('session', () => {
 		await expect(ox.auth.getUser(get('/', jar))).rejects.toMatchObject({ code: 'network' });
 	});
 
+	it('the platform got another name: a token from before is replaced, nobody signs in again', async () => {
+		const { jar } = await signIn();
+		mock.state.issuer = 'https://acme.auth.moved.test';
+		const moved = oxarium({ issuer: mock.state.issuer, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, fetch: mock.fetch, now: mock.now });
+		// The headers alone cannot carry a new cookie: nobody there, and the refresh token is not spent.
+		expect(await moved.auth.getUser(new Headers({ cookie: jar.header }))).toBeNull();
+		mock.state.down = true;
+		const offline = get('/api/me', jar);
+		await expect(moved.auth.getUser(offline)).rejects.toMatchObject({ code: 'network' });
+		expect(moved.auth.respond(offline, new Response()).headers.getSetCookie()).toEqual([]);
+		mock.state.down = false;
+		expect(mock.state.tokenCalls).toBe(1);
+
+		const request = get('/api/me', jar);
+		expect((await moved.auth.requireUser(request)).id).toBe(user.id);
+		jar.take(moved.auth.respond(request, new Response()));
+		expect((await moved.auth.requireUser(get('/api/me', jar))).id).toBe(user.id);
+		expect((await moved.auth.getUser(new Headers({ cookie: jar.header })))?.id).toBe(user.id);
+		expect(mock.state.tokenCalls).toBe(2);
+	});
+
 	it('fresh: true asks the sign-in host, so a ban counts at once', async () => {
 		const { jar } = await signIn();
 		mock.users.get(user.id)!.attributes.plan = 'pro';

@@ -52,7 +52,8 @@ export async function createMock() {
 	const payments = new Map<string, Record<string, unknown>>();
 	const events: Record<string, unknown>[] = [];
 	const calls: { method: string; path: string; headers: Headers; body: string }[] = [];
-	const state = { jwksFetches: 0, webhookKeyFetches: 0, previewKeyFetches: 0, tokenCalls: 0, down: false, accessLifetime: 600 };
+	/** `issuer`: the sign-in host's name now. It goes on answering at the one it had. */
+	const state = { issuer: ISSUER, jwksFetches: 0, webhookKeyFetches: 0, previewKeyFetches: 0, tokenCalls: 0, down: false, accessLifetime: 600 };
 	let counter = 0;
 	const id = (prefix: string) => `${prefix}_${++counter}`;
 
@@ -67,7 +68,7 @@ export async function createMock() {
 
 	function accessToken(user: MockUser, overrides: Record<string, unknown> = {}) {
 		return jwt({
-			iss: ISSUER,
+			iss: state.issuer,
 			sub: user.id,
 			aud: CLIENT_ID,
 			sid: `sid_${user.id}`,
@@ -92,7 +93,7 @@ export async function createMock() {
 				? {}
 				: {
 						id_token: await jwt({
-							iss: ISSUER,
+							iss: state.issuer,
 							sub: user.id,
 							aud: CLIENT_ID,
 							nonce,
@@ -273,7 +274,7 @@ export async function createMock() {
 	const fetcher: typeof fetch = async (input, init) => {
 		const request = new Request(input, init);
 		const url = new URL(request.url);
-		if (url.origin !== ISSUER) throw new TypeError(`unexpected host ${url.origin}`);
+		if (url.origin !== ISSUER && url.origin !== state.issuer) throw new TypeError(`unexpected host ${url.origin}`);
 		if (state.down) throw new TypeError('fetch failed');
 		const body = await request.text();
 		calls.push({ method: request.method, path: url.pathname + url.search, headers: request.headers, body });

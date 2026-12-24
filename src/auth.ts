@@ -1,6 +1,6 @@
 import { type Config, requireSecretKey } from './config.js';
 import { applySetCookies, chunked, clearChunked, cookie, readChunked, readCookies } from './cookies.js';
-import { base64, base64url, randomToken, sha256, timingSafeEqual, utf8 } from './encoding.js';
+import { base64, base64url, fromBase64, randomToken, sha256, text, timingSafeEqual, utf8 } from './encoding.js';
 import { OxariumError } from './errors.js';
 import { api, fail, send } from './http.js';
 import type { JwtClaims, Verifier } from './jwt.js';
@@ -112,6 +112,19 @@ export interface Auth {
 	 * request, and turns signed-out visitors away from `protect`ed paths.
 	 */
 	middleware(options?: { protect?: string[] | ((pathname: string) => boolean) }): (request: Request) => Promise<Response>;
+}
+
+/**
+ * Whether the platform had another name when it issued this token. Read without a check, which is
+ * enough to ask for a new one: the token comes from our own sealed cookie.
+ */
+function issuedElsewhere(token: string, issuer: string): boolean {
+	try {
+		const claims = JSON.parse(text(fromBase64(token.split('.')[1] ?? ''))) as { iss?: unknown };
+		return typeof claims.iss === 'string' && claims.iss !== issuer;
+	} catch {
+		return false;
+	}
 }
 
 const headersOnly = (input: RequestLike | HeadersLike): input is HeadersLike =>
@@ -244,13 +257,16 @@ export function createAuth(
 		let session = await seal().session.open<Session>(readChunked(SESSION_COOKIE, cookies));
 		if (!session || typeof session.at !== 'string') return null;
 
-		if (session.exp - now() < REFRESH_BEFORE && session.rt && !headersOnly(input)) {
+		// A server that got a domain, or a restored one: the refresh token goes on under the new name,
+		// the access token does not. Nobody signs in again for that.
+		const elsewhere = issuedElsewhere(session.at, config.issuer);
+		if ((elsewhere || session.exp - now() < REFRESH_BEFORE) && session.rt && !headersOnly(input)) {
 			let renewed: Session | null;
 			try {
 				renewed = await refresh(session);
 			} catch (error) {
 				// The sign-in host is unreachable: the access token still stands while it is valid.
-				if (session.exp <= now()) throw error;
+				if (elsewhere || session.exp <= now()) throw error;
 				renewed = session;
 			}
 			if (!renewed) {
