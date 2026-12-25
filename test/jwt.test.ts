@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { base64url, utf8 } from '../src/encoding.js';
 import { createVerifier, type Verifier } from '../src/jwt.js';
-import { CLIENT_ID, createMock, ISSUER, type Mock } from './mock.js';
+import { API_URL, CLIENT_ID, createMock, ISSUER, type Mock, PREVIEW_URL, SIGN_IN_URL } from './mock.js';
 
 let mock: Mock;
 let verifier: Verifier;
@@ -9,7 +9,7 @@ const seconds = () => Math.floor(mock.now() / 1000);
 const claims = (overrides: Record<string, unknown> = {}) => ({
 	iss: ISSUER,
 	sub: 'user-1',
-	aud: CLIENT_ID,
+	aud: 'authenticated',
 	exp: seconds() + 600,
 	iat: seconds(),
 	...overrides
@@ -17,24 +17,32 @@ const claims = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(async () => {
 	mock = await createMock();
-	verifier = createVerifier({ issuer: ISSUER, audience: CLIENT_ID, fetch: mock.fetch, now: mock.now });
+	verifier = createVerifier({ issuer: ISSUER, fetch: mock.fetch, now: mock.now });
 });
 
 const refused = (token: string | Promise<string>, reason: RegExp) =>
 	expect(Promise.resolve(token).then((t) => verifier.verify(t))).rejects.toMatchObject({ code: 'invalid_token', message: reason });
 
 describe('token verification', () => {
-	it('accepts a token of this issuer for this client', async () => {
+	it('accepts an access token of this issuer', async () => {
 		expect(await verifier.verify(await mock.jwt(claims({ attrs: { plan: 'pro' } })))).toMatchObject({ sub: 'user-1', attrs: { plan: 'pro' } });
 	});
 
 	it('checks issuer and audience exactly', async () => {
-		await refused(mock.jwt(claims({ iss: `${ISSUER}/` })), /issuer/);
-		await refused(mock.jwt(claims({ iss: 'https://evil.auth.example.test' })), /issuer/);
-		await refused(mock.jwt(claims({ aud: 'another-project' })), /audience/);
-		await refused(mock.jwt(claims({ aud: [CLIENT_ID, 'another-project'] })), /audience/);
-		await verifier.verify(await mock.jwt(claims({ aud: [CLIENT_ID, 'x'], azp: CLIENT_ID })));
+		for (const iss of [`${ISSUER}/`, API_URL, SIGN_IN_URL, `${PREVIEW_URL}/auth/v1`, 'https://evil.apps.example.test/auth/v1']) {
+			await refused(mock.jwt(claims({ iss })), /issuer/);
+		}
+		await refused(mock.jwt(claims({ aud: 'anon' })), /audience/);
+		await refused(mock.jwt(claims({ aud: ['authenticated', 'x'] })), /audience/);
+		await verifier.verify(await mock.jwt(claims({ aud: ['authenticated', 'x'], azp: 'authenticated' })));
 		await refused(mock.jwt(claims({ aud: undefined })), /audience/);
+	});
+
+	it('an ID token is for the client id, and an access token is not', async () => {
+		await refused(mock.jwt(claims({ aud: CLIENT_ID })), /audience/);
+		const identity = createVerifier({ issuer: ISSUER, audience: CLIENT_ID, fetch: mock.fetch, now: mock.now });
+		expect((await identity.verify(await mock.jwt(claims({ aud: CLIENT_ID })))).sub).toBe('user-1');
+		await expect(identity.verify(await mock.jwt(claims()))).rejects.toMatchObject({ code: 'invalid_token', message: /audience/ });
 	});
 
 	it('checks expiry with 30 seconds of clock difference', async () => {
@@ -96,7 +104,7 @@ describe('token verification', () => {
 		const tokens = await Promise.all([1, 2, 3, 4].map(() => mock.jwt(claims())));
 		await Promise.all(tokens.map((token) => verifier.verify(token)));
 		expect(mock.state.jwksFetches).toBe(1);
-		const offline = createVerifier({ issuer: ISSUER, audience: CLIENT_ID, fetch: () => Promise.reject(new TypeError('fetch failed')) });
+		const offline = createVerifier({ issuer: ISSUER, fetch: () => Promise.reject(new TypeError('fetch failed')) });
 		await expect(offline.verify(tokens[0]!)).rejects.toMatchObject({ code: 'network' });
 	});
 });

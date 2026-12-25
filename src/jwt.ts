@@ -11,11 +11,14 @@ export interface JwtClaims {
 	[claim: string]: unknown;
 }
 
+/** `aud` of every access token. What tells projects, and production from a preview, is the issuer. */
+export const ACCESS_AUDIENCE = 'authenticated';
+
 export interface VerifierOptions {
-	/** Exact issuer, e.g. `https://acme.auth.example.com`. */
+	/** Exact issuer: `<OXARIUM_API_URL>/auth/v1`, which production and each preview have for themselves. */
 	issuer: string;
-	/** The token must be issued for this client id. */
-	audience: string;
+	/** Whom the token must be for. Default `authenticated`: an access token. An ID token is for the client id. */
+	audience?: string;
 	fetch?: typeof fetch;
 	now?: () => number;
 	/** Seconds of clock difference tolerated. Default 30. */
@@ -26,6 +29,9 @@ export interface Verifier {
 	/** Resolves with the claims of a valid token; rejects with `invalid_token` otherwise. */
 	verify(token: string): Promise<JwtClaims>;
 }
+
+/** Checks a token that must be for `audience`. */
+export type TokenCheck = (token: string, audience: string) => Promise<JwtClaims>;
 
 interface Jwk {
 	kid?: string;
@@ -59,7 +65,13 @@ function json(part: string, what: string): Record<string, unknown> {
  * Keys are cached for 10 minutes and fetched again when a token names an unknown key, at
  * most once a minute. Create one verifier per process and reuse it.
  */
-export function createVerifier(options: VerifierOptions): Verifier {
+export function createVerifier({ audience = ACCESS_AUDIENCE, ...options }: VerifierOptions): Verifier {
+	const check = createTokenCheck(options);
+	return { verify: (token) => check(token, audience) };
+}
+
+/** The same for both kinds of token: the audience comes with each, the keys are fetched once. */
+export function createTokenCheck(options: Omit<VerifierOptions, 'audience'>): TokenCheck {
 	const fetcher = options.fetch ?? ((input, init) => fetch(input, init));
 	const now = options.now ?? Date.now;
 	const skew = options.clockSkew ?? 30;
@@ -119,46 +131,43 @@ export function createVerifier(options: VerifierOptions): Verifier {
 		return key;
 	}
 
-	return {
-		async verify(token) {
-			if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) throw invalid('malformed');
-			const parts = token.split('.');
-			if (parts.length !== 3 || parts.some((part) => !part)) throw invalid('malformed');
-			const [head, body, signature] = parts as [string, string, string];
-			const header = json(head, 'header');
-			// One algorithm, named here and never taken from the token: no `none`, no HMAC with
-			// the public key.
-			if (header.alg !== 'ES256') throw invalid('algorithm is not ES256');
-			if (typeof header.kid !== 'string' || !header.kid) throw invalid('no key id');
-			if (header.crit !== undefined) throw invalid('unsupported critical header');
+	return async (token, audience) => {
+		if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) throw invalid('malformed');
+		const parts = token.split('.');
+		if (parts.length !== 3 || parts.some((part) => !part)) throw invalid('malformed');
+		const [head, body, signature] = parts as [string, string, string];
+		const header = json(head, 'header');
+		// One algorithm, named here and never taken from the token: no `none`, no HMAC with
+		// the public key.
+		if (header.alg !== 'ES256') throw invalid('algorithm is not ES256');
+		if (typeof header.kid !== 'string' || !header.kid) throw invalid('no key id');
+		if (header.crit !== undefined) throw invalid('unsupported critical header');
 
-			const key = await keyFor(header.kid);
-			let signed: boolean;
-			try {
-				signed = await crypto.subtle.verify(
-					{ name: 'ECDSA', hash: 'SHA-256' },
-					key,
-					fromBase64(signature),
-					utf8(`${head}.${body}`)
-				);
-			} catch (cause) {
-				throw invalid('signature unreadable', cause);
-			}
-			if (!signed) throw invalid('signature mismatch');
-
-			const claims = json(body, 'payload');
-			const seconds = now() / 1000;
-			if (claims.iss !== options.issuer) throw invalid('wrong issuer');
-			const audience = claims.aud;
-			const audiences = Array.isArray(audience) ? audience : [audience];
-			if (!audiences.includes(options.audience)) throw invalid('wrong audience');
-			// Several audiences without naming us as the authorized party: not for us.
-			if (audiences.length > 1 && claims.azp !== options.audience) throw invalid('wrong audience');
-			if (typeof claims.exp !== 'number' || claims.exp + skew <= seconds) throw invalid('expired');
-			if (typeof claims.nbf === 'number' && claims.nbf - skew > seconds) throw invalid('not valid yet');
-			if (typeof claims.iat === 'number' && claims.iat - skew > seconds) throw invalid('issued in the future');
-			if (typeof claims.sub !== 'string' || !claims.sub) throw invalid('no subject');
-			return claims as JwtClaims;
+		const key = await keyFor(header.kid);
+		let signed: boolean;
+		try {
+			signed = await crypto.subtle.verify(
+				{ name: 'ECDSA', hash: 'SHA-256' },
+				key,
+				fromBase64(signature),
+				utf8(`${head}.${body}`)
+			);
+		} catch (cause) {
+			throw invalid('signature unreadable', cause);
 		}
+		if (!signed) throw invalid('signature mismatch');
+
+		const claims = json(body, 'payload');
+		const seconds = now() / 1000;
+		if (claims.iss !== options.issuer) throw invalid('wrong issuer');
+		const audiences: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+		if (!audiences.includes(audience)) throw invalid('wrong audience');
+		// Several audiences without naming us as the authorized party: not for us.
+		if (audiences.length > 1 && claims.azp !== audience) throw invalid('wrong audience');
+		if (typeof claims.exp !== 'number' || claims.exp + skew <= seconds) throw invalid('expired');
+		if (typeof claims.nbf === 'number' && claims.nbf - skew > seconds) throw invalid('not valid yet');
+		if (typeof claims.iat === 'number' && claims.iat - skew > seconds) throw invalid('issued in the future');
+		if (typeof claims.sub !== 'string' || !claims.sub) throw invalid('no subject');
+		return claims as JwtClaims;
 	};
 }

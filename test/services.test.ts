@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isOxariumError, oxarium, type Oxarium, OxariumError } from '../src/index.js';
-import { APP, CLIENT_ID, createMock, ISSUER, Jar, type Mock, type MockUser, SECRET_KEY } from './mock.js';
+import { API_URL, APP, createMock, Jar, type Mock, type MockUser, OPTIONS, SECRET_KEY, SIGN_IN_URL } from './mock.js';
 
 let mock: Mock;
 let ox: Oxarium;
@@ -9,7 +9,7 @@ let user: MockUser;
 beforeEach(async () => {
 	mock = await createMock();
 	user = mock.addUser();
-	ox = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, fetch: mock.fetch, now: mock.now });
+	ox = oxarium({ ...OPTIONS, appUrl: APP, fetch: mock.fetch, now: mock.now });
 });
 
 async function signedIn(): Promise<Jar> {
@@ -35,7 +35,7 @@ describe('users', () => {
 		expect(error).toBeInstanceOf(OxariumError);
 		expect(error).toMatchObject({ code: 'validation_failed', status: 422, requestId: 'req_1', errors: [{ field: 'plan', code: 'invalid_option' }] });
 		await expect(ox.users.get('missing')).rejects.toMatchObject({ code: 'not_found', status: 404 });
-		const wrongKey = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: 'oxs_wrong', fetch: mock.fetch });
+		const wrongKey = oxarium({ ...OPTIONS, secretKey: 'oxs_wrong', fetch: mock.fetch });
 		await expect(wrongKey.users.get(user.id)).rejects.toMatchObject({ code: 'unauthenticated', status: 401 });
 		mock.state.down = true;
 		await expect(ox.users.get(user.id)).rejects.toMatchObject({ code: 'network', status: 0 });
@@ -64,7 +64,7 @@ describe('billing', () => {
 			cancelUrl: `${APP}/pricing`,
 			metadata: { plan: 'pro' }
 		});
-		expect(checkout.url).toBe(`${ISSUER}/pay/${checkout.paymentId}`);
+		expect(checkout.url).toBe(`${SIGN_IN_URL}/pay/${checkout.paymentId}`);
 		expect(Date.parse(checkout.expiresAt!)).toBeGreaterThan(mock.now());
 		expect(JSON.parse(mock.calls.at(-1)!.body)).toEqual({
 			product: 'pro_monthly',
@@ -144,7 +144,7 @@ describe('billing', () => {
 			new Request(APP + path, { headers: { cookie: jar.header, accept: 'text/html', ...headers } });
 		const response = await route(request('/billing/checkout?product=pro_monthly', { referer: `${APP}/pricing` }));
 		expect(response.status).toBe(303);
-		expect(response.headers.get('location')).toMatch(new RegExp(`^${ISSUER}/pay/`));
+		expect(response.headers.get('location')).toMatch(new RegExp(`^${SIGN_IN_URL}/pay/`));
 		expect(JSON.parse(mock.calls.at(-1)!.body)).toMatchObject({ user_id: user.id, success_url: `${APP}/pricing` });
 
 		expect((await route(request('/billing/checkout?product=../x'))).status).toBe(400);
@@ -224,12 +224,10 @@ describe('analytics', () => {
 });
 
 describe('transport', () => {
-	it('never follows a redirect with the key, and only ever talks to the issuer', async () => {
+	it("never follows a redirect with the key, and only ever talks to the project's API host", async () => {
 		const seen: RequestInit[] = [];
 		const spy = oxarium({
-			issuer: ISSUER,
-			clientId: CLIENT_ID,
-			secretKey: SECRET_KEY,
+			...OPTIONS,
 			fetch: (input, init) => {
 				seen.push(init!);
 				return mock.fetch(input, init);
@@ -237,6 +235,6 @@ describe('transport', () => {
 		});
 		await spy.users.get(user.id);
 		expect(seen.every((init) => init.redirect === 'manual')).toBe(true);
-		expect(mock.calls.every((call) => !call.path.includes(SECRET_KEY))).toBe(true);
+		expect(mock.calls.every((call) => call.url.startsWith(`${API_URL}/`) && !call.url.includes(SECRET_KEY))).toBe(true);
 	});
 });

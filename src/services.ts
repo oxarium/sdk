@@ -19,7 +19,7 @@ export interface Users {
 	list(filter?: { email?: string; attribute?: string; value?: string; cursor?: string }): Promise<Page<UserRecord>>;
 	/** Sets attribute values; `null` clears one. Validated against the definitions. */
 	setAttributes(user: UserRef, attributes: Record<string, unknown>): Promise<UserRecord>;
-	/** Asks the sign-in host whether a session id (`sid` of a token) is still alive. */
+	/** Asks the server whether a session id (`sid` of a token) is still alive. */
 	verifySession(sessionId: string): Promise<{ active: boolean; user_id?: string }>;
 }
 
