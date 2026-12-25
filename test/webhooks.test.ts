@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryEventStore, oxarium, type Oxarium } from '../src/index.js';
 import { createWebhookVerifier } from '../src/webhooks.js';
-import { APP, CLIENT_ID, createMock, ISSUER, type Mock, SECRET_KEY } from './mock.js';
+import { API_URL, APP, createMock, type Mock, OPTIONS, PREVIEW_URL } from './mock.js';
 
 let mock: Mock;
 let ox: Oxarium;
 
 beforeEach(async () => {
 	mock = await createMock();
-	ox = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, environment: 'production', fetch: mock.fetch, now: mock.now });
+	ox = oxarium({ ...OPTIONS, appUrl: APP, environment: 'production', fetch: mock.fetch, now: mock.now });
 });
 
 const refused = (promise: Promise<unknown>, reason: RegExp) =>
@@ -55,7 +55,7 @@ describe('webhook verification', () => {
 	});
 
 	it('works with pinned keys and no network', async () => {
-		const response = await mock.fetch(`${ISSUER}/.well-known/oxarium-webhook-keys/${CLIENT_ID}`);
+		const response = await mock.fetch(`${API_URL}/.well-known/oxarium-webhook-keys`);
 		const { keys } = (await response.json()) as { keys: { key_id: string; public_key: string }[] };
 		const pinned = createWebhookVerifier({ keys, environment: 'production', now: mock.now, fetch: () => Promise.reject(new Error('no network')) });
 		const { body, headers } = await mock.webhook('user.created', { user: { id: 'u1' } });
@@ -72,11 +72,12 @@ describe('webhook verification', () => {
 });
 
 describe('webhooks of production and of previews', () => {
-	const verifierOf = (options: { environment?: 'production' | 'preview'; env?: Record<string, string | undefined> }) =>
-		createWebhookVerifier({ issuer: ISSUER, clientId: CLIENT_ID, fetch: mock.fetch, now: mock.now, ...options });
+	const verifierOf = (options: { apiUrl?: string; environment?: 'production' | 'preview'; env?: Record<string, string | undefined> }) =>
+		createWebhookVerifier({ apiUrl: API_URL, fetch: mock.fetch, now: mock.now, ...options });
+	const atPreview = { apiUrl: PREVIEW_URL, environment: 'preview' } as const;
 
 	it('reads the kind from OXARIUM_ENVIRONMENT_KIND, and a preview reads its own keys', async () => {
-		const preview = verifierOf({ env: { OXARIUM_ENVIRONMENT_KIND: 'preview' } });
+		const preview = verifierOf({ apiUrl: PREVIEW_URL, env: { OXARIUM_ENVIRONMENT_KIND: 'preview' } });
 		const { body, headers, event } = await mock.webhook('payment.paid', { payment: { id: 'pay_1' } }, { environment: 'preview' });
 		expect(await preview.verify(body, headers)).toEqual(event);
 		expect([mock.state.previewKeyFetches, mock.state.webhookKeyFetches]).toEqual([1, 0]);
@@ -93,8 +94,8 @@ describe('webhooks of production and of previews', () => {
 		// Signed with the right key, but for the other kind.
 		const atProduction = await mock.webhook('payment.paid', { payment: { id: 'pay_1' } }, { environment: 'preview', signer: 'production' });
 		await refused(verifierOf({ environment: 'production' }).verify(atProduction.body, atProduction.headers), /environment mismatch/);
-		const atPreview = await mock.webhook('payment.paid', { payment: { id: 'pay_1' } }, { environment: 'production', signer: 'preview' });
-		await refused(verifierOf({ environment: 'preview' }).verify(atPreview.body, atPreview.headers), /environment mismatch/);
+		const toPreview = await mock.webhook('payment.paid', { payment: { id: 'pay_1' } }, { environment: 'production', signer: 'preview' });
+		await refused(verifierOf(atPreview).verify(toPreview.body, toPreview.headers), /environment mismatch/);
 		const handle = ox.webhooks.handler({ 'payment.paid': vi.fn() });
 		const request = new Request(`${APP}/webhooks/oxarium`, { method: 'POST', headers: atProduction.headers, body: atProduction.body });
 		expect((await handle(request)).status).toBe(400);
@@ -105,8 +106,16 @@ describe('webhooks of production and of previews', () => {
 			const previewSigned = await mock.webhook('user.created', { user: { id: 'u1' } }, { signer: 'preview', keyId });
 			await refused(verifierOf({ environment: 'production' }).verify(previewSigned.body, previewSigned.headers), /signature mismatch/);
 			const productionSigned = await mock.webhook('user.created', { user: { id: 'u1' } }, { environment: 'preview', signer: 'production', keyId });
-			await refused(verifierOf({ environment: 'preview' }).verify(productionSigned.body, productionSigned.headers), /signature mismatch/);
+			await refused(verifierOf(atPreview).verify(productionSigned.body, productionSigned.headers), /signature mismatch/);
 		}
+	});
+
+	it('needs keys, or the address to read them from', async () => {
+		const { body, headers } = await mock.webhook('user.updated', { user: { id: 'u1' } });
+		await expect(verifierOf({ apiUrl: undefined, environment: 'production' }).verify(body, headers)).rejects.toMatchObject({
+			code: 'configuration',
+			message: /apiUrl/
+		});
 	});
 
 	it('needs the kind outside Oxarium, and a known one', async () => {

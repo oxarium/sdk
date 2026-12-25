@@ -1,13 +1,30 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { isOxariumError, oxarium, type Oxarium, SESSION_COOKIE } from '../src/index.js';
-import { APP, CLIENT_ID, createMock, ISSUER, Jar, type Mock, type MockUser, SECRET_KEY } from './mock.js';
+import { fromBase64, text } from '../src/encoding.js';
+import { isOxariumError, oxarium, type Oxarium, type OxariumOptions, SESSION_COOKIE } from '../src/index.js';
+import { createSealer } from '../src/seal.js';
+import {
+	API_URL,
+	APP,
+	CLIENT_ID,
+	createMock,
+	ISSUER,
+	Jar,
+	type Mock,
+	type MockUser,
+	OPTIONS,
+	PREVIEW_APP,
+	PREVIEW_SECRET_KEY,
+	PREVIEW_URL,
+	SECRET_KEY,
+	SIGN_IN_URL,
+	VARIABLES
+} from './mock.js';
 
 let mock: Mock;
 let ox: Oxarium;
 let user: MockUser;
 
-const create = () =>
-	oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, fetch: mock.fetch, now: mock.now });
+const create = (options: OxariumOptions = {}) => oxarium({ ...OPTIONS, appUrl: APP, fetch: mock.fetch, now: mock.now, ...options });
 
 beforeEach(async () => {
 	mock = await createMock();
@@ -17,6 +34,8 @@ beforeEach(async () => {
 
 const get = (path: string, jar: Jar, headers: Record<string, string> = {}) =>
 	new Request(APP + path, { headers: { cookie: jar.header, ...headers } });
+
+const claimsOf = (token: string) => JSON.parse(text(fromBase64(token.split('.')[1]!))) as Record<string, unknown>;
 
 /** The whole sign-in, as a browser would walk it. */
 async function signIn(jar = new Jar(), returnTo?: string): Promise<{ jar: Jar; landed: string }> {
@@ -34,7 +53,10 @@ describe('sign-in', () => {
 		const response = await ox.auth.login()(get('/auth/login', new Jar()));
 		expect(response.status).toBe(302);
 		const url = new URL(response.headers.get('location')!);
-		expect(url.origin + url.pathname).toBe(`${ISSUER}/authorize`);
+		expect(url.origin + url.pathname).toBe(`${SIGN_IN_URL}/oauth/authorize`);
+		expect(url.searchParams.has('preview')).toBe(false);
+		// Nothing has to be asked first.
+		expect(mock.calls).toEqual([]);
 		expect(Object.fromEntries(url.searchParams)).toMatchObject({
 			response_type: 'code',
 			client_id: CLIENT_ID,
@@ -113,6 +135,48 @@ describe('sign-in', () => {
 		expect(jar.names()).toEqual([]);
 	});
 
+	it('takes an answer of its own issuer only, an error too, and exchanges nothing otherwise', async () => {
+		for (const iss of [SIGN_IN_URL, `${PREVIEW_URL}/auth/v1`, `${ISSUER}/`, API_URL, null]) {
+			for (const error of [undefined, 'access_denied']) {
+				const jar = new Jar();
+				const started = await ox.auth.login()(get('/auth/login', jar));
+				jar.take(started);
+				const back = mock.authorize(started.headers.get('location')!, user, { iss, error });
+				const refused = await ox.auth.callback()(get(back.slice(APP.length), jar));
+				expect(refused.status, `${iss} ${error}`).toBe(400);
+				expect(await refused.text()).toContain('invalid_issuer');
+				jar.take(refused);
+				expect(jar.names()).toEqual([]);
+			}
+		}
+		expect(mock.state.tokenCalls).toBe(0);
+	});
+
+	it('takes each token in its own place only', async () => {
+		type Tokens = Record<string, string>;
+		const attempt = async (change: (tokens: Tokens) => Promise<Tokens>) => {
+			const mixed = create({
+				fetch: async (input, init) => {
+					const response = await mock.fetch(input, init);
+					if (!String(input).endsWith('/oauth/token')) return response;
+					const tokens = (await response.json()) as Tokens;
+					return Response.json({ ...tokens, ...(await change(tokens)) });
+				}
+			});
+			const jar = new Jar();
+			const started = await mixed.auth.login()(get('/auth/login', jar));
+			jar.take(started);
+			return mixed.auth.callback()(get(mock.authorize(started.headers.get('location')!, user).slice(APP.length), jar));
+		};
+		expect((await attempt(async () => ({}))).status).toBe(302);
+		// The ID token as the access token, and an access token that carries the nonce as the ID token.
+		expect((await attempt(async (tokens) => ({ access_token: tokens.id_token! }))).status).toBe(400);
+		const withNonce = async (tokens: Tokens) => ({ id_token: await mock.accessToken(user, { nonce: claimsOf(tokens.id_token!).nonce }) });
+		expect((await attempt(withNonce)).status).toBe(400);
+		// Another issuer's, for the right audience.
+		expect((await attempt(async () => ({ access_token: await mock.accessToken(user, {}, 'preview') }))).status).toBe(400);
+	});
+
 	it('refuses an ID token with another nonce', async () => {
 		const jar = new Jar();
 		const first = await ox.auth.login()(get('/auth/login', jar));
@@ -143,7 +207,7 @@ describe('session', () => {
 		jar.set(SESSION_COOKIE, value.slice(0, -4) + (value.endsWith('AAAA') ? 'BBBB' : 'AAAA'));
 		expect(await ox.auth.getUser(get('/', jar))).toBeNull();
 
-		const other = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, secretKey: 'oxs_another_key_000000000000000000', appUrl: APP, fetch: mock.fetch, now: mock.now });
+		const other = create({ secretKey: 'oxs_another_key_000000000000000000' });
 		const { jar: fresh } = await signIn();
 		expect(await other.auth.getUser(get('/', fresh))).toBeNull();
 		// The transaction cookie cannot stand in for a session either.
@@ -194,7 +258,7 @@ describe('session', () => {
 		expect(jar.names()).toEqual([]);
 	});
 
-	it('keeps working on a valid access token while the sign-in host is unreachable', async () => {
+	it('keeps working on a valid access token while the server is unreachable', async () => {
 		const { jar } = await signIn();
 		mock.advance(600 - 30);
 		mock.state.down = true;
@@ -205,8 +269,8 @@ describe('session', () => {
 
 	it('the platform got another name: a token from before is replaced, nobody signs in again', async () => {
 		const { jar } = await signIn();
-		mock.state.issuer = 'https://acme.auth.moved.test';
-		const moved = oxarium({ issuer: mock.state.issuer, clientId: CLIENT_ID, secretKey: SECRET_KEY, appUrl: APP, fetch: mock.fetch, now: mock.now });
+		mock.state.apiUrl = 'https://shopdata.apps.moved.test';
+		const moved = create({ apiUrl: mock.state.apiUrl });
 		// The headers alone cannot carry a new cookie: nobody there, and the refresh token is not spent.
 		expect(await moved.auth.getUser(new Headers({ cookie: jar.header }))).toBeNull();
 		mock.state.down = true;
@@ -224,7 +288,47 @@ describe('session', () => {
 		expect(mock.state.tokenCalls).toBe(2);
 	});
 
-	it('fresh: true asks the sign-in host, so a ban counts at once', async () => {
+	/** The cookie version 0.1 left: an access token of the sign-in host, and a refresh token. */
+	async function oldSession(refreshToken: string, secretKey = SECRET_KEY, environment: 'production' | 'preview' = 'production'): Promise<Jar> {
+		const jar = new Jar();
+		const session = {
+			at: await mock.oldAccessToken(user, environment),
+			rt: refreshToken,
+			exp: Math.floor(mock.now() / 1000) + 600,
+			profile: { email: user.email, email_verified: true }
+		};
+		jar.set(SESSION_COOKIE, await createSealer(secretKey, 'session').seal(session));
+		return jar;
+	}
+
+	it('a session of version 0.1 goes on after one refresh', async () => {
+		const jar = await oldSession(mock.refreshToken(user.id, 'old', 'production'));
+		const request = get('/api/me', jar);
+		const signed = await ox.auth.requireUser(request);
+		expect(signed).toMatchObject({ id: user.id, email: 'rani@example.com', environment: 'production' });
+		expect(claimsOf(signed.accessToken)).toMatchObject({ iss: ISSUER, aud: 'authenticated' });
+		jar.take(ox.auth.respond(request, new Response()));
+		await ox.auth.requireUser(get('/api/me', jar));
+		expect(mock.state.tokenCalls).toBe(1);
+	});
+
+	it("a preview's session of version 0.1 is over: its refresh token is unknown at the preview's address", async () => {
+		const preview = create({ apiUrl: PREVIEW_URL, secretKey: PREVIEW_SECRET_KEY, appUrl: PREVIEW_APP });
+		const jar = await oldSession(mock.refreshToken(user.id, 'old', 'nowhere'), PREVIEW_SECRET_KEY, 'preview');
+		const request = new Request(`${PREVIEW_APP}/api/me`, { headers: { cookie: jar.header } });
+		expect(await preview.auth.getUser(request)).toBeNull();
+		jar.take(preview.auth.respond(request, new Response()));
+		expect(jar.names()).toEqual([]);
+	});
+
+	it('an ID token is no session', async () => {
+		const session = { at: await mock.idToken(user), rt: undefined, exp: Math.floor(mock.now() / 1000) + 600, profile: {} };
+		const jar = new Jar();
+		jar.set(SESSION_COOKIE, await createSealer(SECRET_KEY, 'session').seal(session));
+		expect(await ox.auth.getUser(get('/', jar))).toBeNull();
+	});
+
+	it('fresh: true asks the server, so a ban counts at once', async () => {
 		const { jar } = await signIn();
 		mock.users.get(user.id)!.attributes.plan = 'pro';
 		expect((await ox.auth.requireUser(get('/', jar))).attributes.plan).toBe('free');
@@ -287,7 +391,7 @@ describe('Next.js: the proxy refreshes, server components read', () => {
 		const { jar } = await signIn();
 		const before = jar.get(SESSION_COOKIE);
 		mock.advance(600);
-		const refreshes = () => mock.calls.filter((call) => call.path === '/token').length;
+		const refreshes = () => mock.calls.filter((call) => call.path === '/auth/v1/oauth/token').length;
 		const count = refreshes();
 		const passed = await ox.auth.middleware()(get('/', jar, { accept: 'text/html', 'x-other': 'kept' }));
 		expect(refreshes()).toBe(count + 1);
@@ -310,9 +414,9 @@ describe('Next.js: the proxy refreshes, server components read', () => {
 		const { jar } = await signIn();
 		const headers = () => new Headers({ cookie: jar.header });
 		expect((await ox.auth.getUser(headers()))?.email).toBe('rani@example.com');
-		const tokenCalls = () => mock.calls.filter((call) => call.path === '/token').length;
+		const tokenCalls = () => mock.calls.filter((call) => call.path === '/auth/v1/oauth/token').length;
 		const count = tokenCalls();
-		// Close to expiry: still the same user, and no call to the sign-in host.
+		// Close to expiry: still the same user, and no call to the server.
 		mock.advance(560);
 		expect(await ox.auth.getUser(headers())).not.toBeNull();
 		// Expired and no proxy in front: signed out for this render, the session is untouched.
@@ -341,9 +445,9 @@ describe('sign-out', () => {
 		const response = await ox.auth.logout()(post(jar));
 		expect(response.status).toBe(303);
 		const end = new URL(response.headers.get('location')!);
-		expect(end.origin + end.pathname).toBe(`${ISSUER}/logout`);
+		expect(end.origin + end.pathname).toBe(`${SIGN_IN_URL}/logout`);
 		expect(end.searchParams.get('post_logout_redirect_uri')).toBe(`${APP}/`);
-		expect(mock.calls.at(-1)).toMatchObject({ method: 'POST', path: '/revoke' });
+		expect(mock.calls.at(-1)).toMatchObject({ method: 'POST', path: '/auth/v1/oauth/revoke' });
 		const stale = new Jar();
 		stale.set(SESSION_COOKIE, jar.get(SESSION_COOKIE)!);
 		jar.take(response);
@@ -361,17 +465,76 @@ describe('sign-out', () => {
 	});
 });
 
+describe('a preview, at an address of its own', () => {
+	it('signs in, refreshes, asks and signs out below its path, and nowhere else', async () => {
+		const preview = create({ apiUrl: PREVIEW_URL, secretKey: PREVIEW_SECRET_KEY, appUrl: PREVIEW_APP, environment: 'preview' });
+		const jar = new Jar();
+		const visit = (path: string, init: RequestInit = {}) =>
+			new Request(PREVIEW_APP + path, { ...init, headers: { cookie: jar.header, origin: PREVIEW_APP } });
+
+		const started = await preview.auth.login()(visit('/auth/login'));
+		jar.take(started);
+		// Its hostname says which environment it is.
+		const location = started.headers.get('location')!;
+		expect(location.startsWith(`${SIGN_IN_URL}/oauth/authorize?response_type=code&`)).toBe(true);
+		jar.take(await preview.auth.callback()(visit(mock.authorize(location, user).slice(PREVIEW_APP.length))));
+		expect((await preview.auth.requireUser(visit('/'))).environment).toBe('preview');
+
+		mock.advance(600);
+		const later = visit('/');
+		const signed = await preview.auth.requireUser(later, { fresh: true });
+		expect(claimsOf(signed.accessToken).iss).toBe(`${PREVIEW_URL}/auth/v1`);
+		jar.take(preview.auth.respond(later, new Response()));
+
+		expect((await preview.users.list({ email: user.email })).data).toHaveLength(1);
+		const { body, headers } = await mock.webhook('user.updated', { user: { id: user.id } }, { environment: 'preview' });
+		expect((await preview.webhooks.verify(body, headers)).environment).toBe('preview');
+		expect((await preview.auth.logout()(visit('/auth/logout', { method: 'POST' }))).status).toBe(303);
+
+		expect(mock.calls.map((call) => call.path)).toEqual([
+			'/auth/v1/oauth/token',
+			'/auth/v1/.well-known/jwks.json',
+			'/auth/v1/oauth/token',
+			'/v1/me',
+			'/v1/users?email=rani%40example.com',
+			'/.well-known/oxarium-webhook-keys',
+			'/auth/v1/oauth/revoke'
+		]);
+		expect(mock.calls.every((call) => call.url === PREVIEW_URL + call.path)).toBe(true);
+	});
+});
+
+describe('tokens for the app itself', () => {
+	it('verifyToken takes an access token of this environment, and no ID token', async () => {
+		expect((await ox.verifyToken(await mock.accessToken(user))).sub).toBe(user.id);
+		for (const token of [mock.idToken(user), mock.oldAccessToken(user), mock.accessToken(user, {}, 'preview')]) {
+			await expect(ox.verifyToken(await token)).rejects.toMatchObject({ code: 'invalid_token' });
+		}
+	});
+});
+
 describe('configuration', () => {
 	it('reads the variables every deployed app has', () => {
-		const env = { OXARIUM_AUTH_ISSUER: ISSUER, OXARIUM_CLIENT_ID: CLIENT_ID, OXARIUM_SECRET_KEY: SECRET_KEY };
-		expect(() => oxarium({ env })).not.toThrow();
-		expect(() => oxarium({ env: {} })).toThrow(/OXARIUM_AUTH_ISSUER/);
-		expect(() => oxarium({ env: { ...env, OXARIUM_AUTH_ISSUER: 'http://acme.auth.example.test' } })).toThrow(/https/);
-		expect(() => oxarium({ env: { ...env, OXARIUM_AUTH_ISSUER: `${ISSUER}/path` } })).toThrow(/origin/);
+		const given = (variables: Record<string, string>) => () => oxarium({ env: { ...VARIABLES, ...variables } });
+		expect(given({})).not.toThrow();
+		expect(given({ OXARIUM_API_URL: `${PREVIEW_URL}/` })).not.toThrow();
+		expect(given({ OXARIUM_API_URL: 'http://shopdata.apps.example.test' })).toThrow(/https/);
+		expect(given({ OXARIUM_API_URL: 'http://127.0.0.1.example.test' })).toThrow(/https/);
+		expect(given({ OXARIUM_API_URL: `${API_URL}?x=1` })).toThrow(/query/);
+		expect(given({ OXARIUM_API_URL: 'https://a:b@shopdata.apps.example.test' })).toThrow(/login/);
+		expect(given({ OXARIUM_SIGN_IN_URL: `${SIGN_IN_URL}/path` })).toThrow(/origin/);
+		expect(given({ OXARIUM_CLIENT_ID: '' })).toThrow(/OXARIUM_CLIENT_ID/);
+	});
+
+	it('on an older server, or in an app from before, names the variable and what to do', () => {
+		// The old issuer is there, and is taken for nothing.
+		const before = { OXARIUM_AUTH_ISSUER: SIGN_IN_URL, OXARIUM_CLIENT_ID: CLIENT_ID, OXARIUM_SECRET_KEY: SECRET_KEY };
+		expect(() => oxarium({ env: before })).toThrow(/^OXARIUM_API_URL is not set.*0\.1\.0-rc\.4.*deployed again$/);
+		expect(() => oxarium({ env: { ...before, OXARIUM_API_URL: API_URL } })).toThrow(/^OXARIUM_SIGN_IN_URL is not set.*0\.1\.0-rc\.4/);
 	});
 
 	it('says which variable is missing when a server call needs the secret key', async () => {
-		const keyless = oxarium({ issuer: ISSUER, clientId: CLIENT_ID, fetch: mock.fetch, env: {} });
+		const keyless = oxarium({ ...OPTIONS, secretKey: undefined, fetch: mock.fetch, env: {} });
 		await expect(keyless.users.get(user.id)).rejects.toMatchObject({ code: 'configuration', message: /OXARIUM_SECRET_KEY/ });
 	});
 });

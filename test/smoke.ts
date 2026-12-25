@@ -1,7 +1,7 @@
 // The same paths as the vitest suite, without a test runner, for runtimes other than Node:
 //   bun test/smoke.ts   (Node runs the vitest suite instead)
 import { oxarium } from '../src/index.js';
-import { APP, CLIENT_ID, createMock, ISSUER, Jar, SECRET_KEY } from './mock.js';
+import { APP, createMock, Jar, OPTIONS, SIGN_IN_URL } from './mock.js';
 
 function assert(condition: unknown, what: string): asserts condition {
 	if (!condition) throw new Error(`smoke: ${what}`);
@@ -10,9 +10,7 @@ function assert(condition: unknown, what: string): asserts condition {
 const mock = await createMock();
 const user = mock.addUser();
 const ox = oxarium({
-	issuer: ISSUER,
-	clientId: CLIENT_ID,
-	secretKey: SECRET_KEY,
+	...OPTIONS,
 	appUrl: APP,
 	environment: 'production',
 	fetch: mock.fetch,
@@ -38,15 +36,16 @@ assert((await ox.auth.requireUser(later)).id === user.id, 'user after refresh');
 jar.take(ox.auth.respond(later, new Response()));
 assert(mock.state.tokenCalls === 2, 'one refresh');
 
-// A token signed by someone else is refused.
-const forged = await mock.jwt({ iss: ISSUER, sub: 'x', aud: 'other', exp: Math.floor(mock.now() / 1000) + 60 });
-assert(await ox.verifyToken(forged).then(() => false, (e: { code: string }) => e.code === 'invalid_token'), 'wrong audience refused');
+// An access token is one, an ID token is not.
+assert((await ox.verifyToken(await mock.accessToken(user))).sub === user.id, 'access token verified');
+const identity = await mock.idToken(user);
+assert(await ox.verifyToken(identity).then(() => false, (e: { code: string }) => e.code === 'invalid_token'), 'ID token refused');
 
 // Ledger and billing.
 await ox.ledger.credit('ai_credits', user, 10, { reason: 'top-up', idempotencyKey: 'smoke-topup-1' });
 const debit = await ox.ledger.debit('ai_credits', user, 4, { reason: 'job', idempotencyKey: 'smoke-job-0001' });
 assert(debit.balance_after === 6, 'debit moves the balance');
-assert((await ox.billing.createCheckout({ product: 'pro_monthly', user, successUrl: APP, cancelUrl: APP })).url.startsWith(ISSUER), 'checkout link');
+assert((await ox.billing.createCheckout({ product: 'pro_monthly', user, successUrl: APP, cancelUrl: APP })).url.startsWith(SIGN_IN_URL), 'checkout link');
 
 // Webhook: Ed25519 signature, tamper refused.
 const delivery = await mock.webhook('payment.paid', { payment: { id: 'pay_1' } });

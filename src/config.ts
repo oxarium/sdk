@@ -1,8 +1,13 @@
 import { OxariumError } from './errors.js';
 
 export interface OxariumOptions {
-	/** `https://<workspace>.<auth domain>`. Default: `OXARIUM_AUTH_ISSUER`. */
-	issuer?: string;
+	/**
+	 * Address of the project's API, `https://<project>.<app domain>`; a preview's ends in
+	 * `/preview/<name>`. Default: `OXARIUM_API_URL`.
+	 */
+	apiUrl?: string;
+	/** The sign-in pages, `https://<workspace>.<auth domain>`. Default: `OXARIUM_SIGN_IN_URL`. */
+	signInUrl?: string;
 	/** The project's client id. Default: `OXARIUM_CLIENT_ID`. */
 	clientId?: string;
 	/** `production` or `preview`, for webhooks. Default: `OXARIUM_ENVIRONMENT_KIND`. */
@@ -38,6 +43,10 @@ export interface Routes {
 }
 
 export interface Config {
+	/** Without a slash at the end. It may have a path, so paths are appended to it, never resolved against it. */
+	apiUrl: string;
+	signInUrl: string;
+	/** Who issues this environment's tokens. */
 	issuer: string;
 	clientId: string;
 	secretKey: string | undefined;
@@ -54,35 +63,58 @@ function processEnv(): Record<string, string | undefined> {
 	return scope.process?.env ?? {};
 }
 
-/** `https://host` with no path, query or trailing slash; http only for localhost. */
-function origin(value: string, name: string): string {
+/** `http` on this very machine: a developer's. */
+export const isLoopback = (url: URL): boolean =>
+	url.protocol === 'http:' && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname);
+
+/** `https://host[/path]` with no query or trailing slash; http only for loopback. */
+function address(value: string, name: string): string {
 	let url: URL;
 	try {
 		url = new URL(value);
 	} catch {
 		throw new OxariumError('configuration', `${name} is not a URL: ${value}`);
 	}
-	const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+	if (url.protocol !== 'https:' && !isLoopback(url)) {
 		throw new OxariumError('configuration', `${name} must use https`);
 	}
-	if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+	if (url.search || url.hash || url.username || url.password) {
+		throw new OxariumError('configuration', `${name} must be an address without a query or a login`);
+	}
+	return url.origin + url.pathname.replace(/\/+$/, '');
+}
+
+/** The same with no path either. */
+function origin(value: string, name: string): string {
+	const found = address(value, name);
+	if (found !== new URL(found).origin) {
 		throw new OxariumError('configuration', `${name} must be an origin without a path: ${value}`);
 	}
-	return url.origin;
+	return found;
 }
 
 export function resolveConfig(options: OxariumOptions = {}): Config {
 	const env = options.env ?? processEnv();
-	const issuer = options.issuer ?? env.OXARIUM_AUTH_ISSUER;
+	// Neither is there on an older server, or in an app that has not been deployed since.
+	const recent = (name: 'OXARIUM_API_URL' | 'OXARIUM_SIGN_IN_URL', given: string | undefined): string => {
+		const value = given ?? env[name];
+		if (value) return value;
+		throw new OxariumError(
+			'configuration',
+			`${name} is not set. The server sets it from 0.1.0-rc.4 on, while sign-in is on; an app gets it when it is deployed again`
+		);
+	};
+	const apiUrl = address(recent('OXARIUM_API_URL', options.apiUrl), 'apiUrl');
+	const signInUrl = origin(recent('OXARIUM_SIGN_IN_URL', options.signInUrl), 'signInUrl');
 	const clientId = options.clientId ?? env.OXARIUM_CLIENT_ID;
-	if (!issuer) throw new OxariumError('configuration', 'OXARIUM_AUTH_ISSUER is not set');
 	if (!clientId) throw new OxariumError('configuration', 'OXARIUM_CLIENT_ID is not set');
 	const appUrl = options.appUrl ?? env.OXARIUM_URL;
 	const fetcher = options.fetch ?? globalThis.fetch;
 	const webOrigins = (options.webOrigins ?? []).map((value) => origin(value, 'webOrigins'));
 	return {
-		issuer: origin(issuer, 'issuer'),
+		apiUrl,
+		signInUrl,
+		issuer: `${apiUrl}/auth/v1`,
 		clientId,
 		secretKey: options.secretKey ?? env.OXARIUM_SECRET_KEY,
 		appUrl: appUrl ? origin(appUrl, 'appUrl') : undefined,

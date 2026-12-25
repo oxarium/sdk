@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLIENT_ID, createMock, ISSUER, Jar, type Mock, type MockUser, SECRET_KEY } from './mock.js';
+import { API_URL, createMock, Jar, type Mock, type MockUser, SECRET_KEY, SIGN_IN_URL, VARIABLES } from './mock.js';
 
 // The example apps in `examples/`, run as they are against the in-process sign-in host. Each
 // is reduced to one function from a Request to a Response; the scenario is the same for both.
@@ -90,9 +90,7 @@ describe.each(examples)('example: $name', (example) => {
 		jar = new Jar();
 		vi.useFakeTimers({ now: mock.now(), toFake: ['Date'] });
 		vi.stubGlobal('fetch', mock.fetch);
-		vi.stubEnv('OXARIUM_AUTH_ISSUER', ISSUER);
-		vi.stubEnv('OXARIUM_CLIENT_ID', CLIENT_ID);
-		vi.stubEnv('OXARIUM_SECRET_KEY', SECRET_KEY);
+		for (const [name, value] of Object.entries(VARIABLES)) vi.stubEnv(name, value);
 		vi.resetModules();
 		app = await example.load();
 	});
@@ -141,12 +139,12 @@ describe.each(examples)('example: $name', (example) => {
 		// Paying: the checkout route creates the payment for this user and leaves for the pay page.
 		const checkout = await browser(`${example.base}/billing/checkout?product=pro_monthly`, { headers: { accept: 'text/html' } });
 		expect(checkout.status).toBe(303);
-		expect(checkout.headers.get('location')).toMatch(new RegExp(`^${ISSUER}/pay/`));
+		expect(checkout.headers.get('location')).toMatch(new RegExp(`^${SIGN_IN_URL}/pay/`));
 		expect(JSON.parse(mock.calls.at(-1)!.body)).toMatchObject({ product: 'pro_monthly', user_id: user.id });
 
 		// The payment went through (the platform grants the entitlement) and credits were added.
 		mock.entitlements.set(user.id, [{ entitlement: 'pro', expires_at: null, source: 'subscription' }]);
-		await mock.fetch(`${ISSUER}/v1/ledgers/ai_credits/credit`, {
+		await mock.fetch(`${API_URL}/v1/ledgers/ai_credits/credit`, {
 			method: 'POST',
 			headers: { authorization: `Bearer ${SECRET_KEY}`, 'idempotency-key': 'welcome-0001', 'content-type': 'application/json' },
 			body: JSON.stringify({ user_id: user.id, amount: 2, reason: 'welcome' })
@@ -203,9 +201,7 @@ describe('example: nextjs, the page', () => {
 		const jar = new Jar();
 		vi.useFakeTimers({ now: mock.now(), toFake: ['Date'] });
 		vi.stubGlobal('fetch', mock.fetch);
-		vi.stubEnv('OXARIUM_AUTH_ISSUER', ISSUER);
-		vi.stubEnv('OXARIUM_CLIENT_ID', CLIENT_ID);
-		vi.stubEnv('OXARIUM_SECRET_KEY', SECRET_KEY);
+		for (const [name, value] of Object.entries(VARIABLES)) vi.stubEnv(name, value);
 		vi.resetModules();
 		try {
 			const app = await examples[0]!.load();
@@ -223,7 +219,7 @@ describe('example: nextjs, the page', () => {
 			// The access token ran out while the tab was idle; the next page load is one request.
 			mock.advance(600);
 			vi.setSystemTime(mock.now());
-			const refreshes = () => mock.calls.filter((call) => call.path === '/token').length;
+			const refreshes = () => mock.calls.filter((call) => call.path === '/auth/v1/oauth/token').length;
 			const count = refreshes();
 			const page = (await (await browser('/')).json()) as { user: { email: string } | null };
 			expect(page.user?.email).toBe('rani@example.com');

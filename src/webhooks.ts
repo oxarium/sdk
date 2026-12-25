@@ -28,9 +28,8 @@ export interface WebhookVerifierOptions {
 	environment?: EnvironmentKind;
 	/** Where `OXARIUM_ENVIRONMENT_KIND` is read from. Default: `process.env`. */
 	env?: Record<string, string | undefined>;
-	/** Sign-in host of the workspace; the project's keys are read from it. */
-	issuer?: string;
-	clientId?: string;
+	/** This environment's `OXARIUM_API_URL`: its keys are read there. A preview's lists the previews' only. */
+	apiUrl?: string;
 	/** Pin the keys instead of fetching them (from the dashboard's Webhooks page). */
 	keys?: WebhookKey[];
 	fetch?: typeof fetch;
@@ -90,14 +89,14 @@ export function createWebhookVerifier(options: WebhookVerifierOptions): WebhookV
 		if (pinned) {
 			list = pinned;
 		} else {
-			if (!options.issuer || !options.clientId) {
-				throw new OxariumError('configuration', 'webhooks need keys, or an issuer and a client id');
+			if (!options.apiUrl) {
+				throw new OxariumError('configuration', 'webhooks need keys, or the address to read them from (apiUrl)');
 			}
 			try {
-				const url = `${options.issuer}/.well-known/oxarium-webhook-keys/${encodeURIComponent(options.clientId)}${
-					kind === 'preview' ? '/preview' : ''
-				}`;
-				const response = await fetcher(url, { headers: { accept: 'application/json' }, redirect: 'error' });
+				const response = await fetcher(`${options.apiUrl}/.well-known/oxarium-webhook-keys`, {
+					headers: { accept: 'application/json' },
+					redirect: 'error'
+				});
 				if (!response.ok) throw new Error(`HTTP ${response.status}`);
 				const body = (await response.json()) as { keys?: WebhookKey[] } | WebhookKey[];
 				list = Array.isArray(body) ? body : (body.keys ?? []);

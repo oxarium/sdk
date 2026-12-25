@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLIENT_ID, createMock, ISSUER, Jar, type Mock, type MockUser, SECRET_KEY } from './mock.js';
+import { createMock, Jar, type Mock, type MockUser, SIGN_IN_URL, VARIABLES } from './mock.js';
 
 // The CLI's starter templates (`oxa init`, ../cli/templates), run as they are against the
 // in-process sign-in host: sign-in off, then sign-in, checkout and a paid route. The Vite + Hono
@@ -98,14 +98,7 @@ describe.skipIf(!present).each(templates)('template: $name', (t) => {
 		jar = new Jar();
 		vi.useFakeTimers({ now: mock.now(), toFake: ['Date'] });
 		vi.stubGlobal('fetch', mock.fetch);
-		if (signIn) {
-			vi.stubEnv('OXARIUM_AUTH_ISSUER', ISSUER);
-			vi.stubEnv('OXARIUM_CLIENT_ID', CLIENT_ID);
-			vi.stubEnv('OXARIUM_SECRET_KEY', SECRET_KEY);
-		} else {
-			vi.stubEnv('OXARIUM_AUTH_ISSUER', '');
-			vi.stubEnv('OXARIUM_CLIENT_ID', '');
-		}
+		for (const [name, value] of Object.entries(VARIABLES)) vi.stubEnv(name, signIn ? value : '');
 		vi.resetModules();
 		app = await t.load();
 	}
@@ -164,7 +157,7 @@ describe.skipIf(!present).each(templates)('template: $name', (t) => {
 			// The Upgrade button: the checkout route creates the payment for this user and leaves for the pay page.
 			const checkout = await browser(`${t.base}/billing/checkout?product=pro_monthly`, { headers: { accept: 'text/html' } });
 			expect(checkout.status).toBe(303);
-			expect(checkout.headers.get('location')).toMatch(new RegExp(`^${ISSUER}/pay/`));
+			expect(checkout.headers.get('location')).toMatch(new RegExp(`^${SIGN_IN_URL}/pay/`));
 			expect(JSON.parse(mock.calls.at(-1)!.body)).toMatchObject({ product: 'pro_monthly', user_id: user.id });
 
 			// The payment went through: the platform grants the entitlement. The page the user comes

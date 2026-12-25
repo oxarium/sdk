@@ -3,7 +3,7 @@ import { applySetCookies, chunked, clearChunked, cookie, readChunked, readCookie
 import { base64, base64url, fromBase64, randomToken, sha256, text, timingSafeEqual, utf8 } from './encoding.js';
 import { OxariumError } from './errors.js';
 import { api, fail, send } from './http.js';
-import type { JwtClaims, Verifier } from './jwt.js';
+import { ACCESS_AUDIENCE, type JwtClaims, type TokenCheck } from './jwt.js';
 import { createSealer, type Sealer } from './seal.js';
 import type { UserRecord } from './types.js';
 
@@ -98,7 +98,7 @@ export interface Auth {
 	/**
 	 * The signed-in user. Signed out: throws an `OxariumError` (`signed_out`) whose `response`
 	 * is a 401 for API calls and a redirect to the login route for page loads.
-	 * `fresh: true` asks the sign-in host, so a ban or sign-out counts at once.
+	 * `fresh: true` asks the server, so a ban or sign-out counts at once.
 	 */
 	requireUser(input: RequestLike | HeadersLike, options?: { fresh?: boolean }): Promise<User>;
 	/**
@@ -115,8 +115,9 @@ export interface Auth {
 }
 
 /**
- * Whether the platform had another name when it issued this token. Read without a check, which is
- * enough to ask for a new one: the token comes from our own sealed cookie.
+ * Whether this token has another issuer: the platform had another name then, or the token is from
+ * version 0.1 of this package, when the workspace issued them. Read without a check, which is enough
+ * to ask for a new one: the token comes from our own sealed cookie, or from the server.
  */
 function issuedElsewhere(token: string, issuer: string): boolean {
 	try {
@@ -165,7 +166,7 @@ export function safeReturnTo(value: string | null, fallback: string, origins: st
 
 export function createAuth(
 	config: Config,
-	verifier: Verifier,
+	check: TokenCheck,
 	balances: (userId: string) => Promise<Record<string, number>>
 ): Auth {
 	let sealers: { session: Sealer; transaction: Sealer } | undefined;
@@ -196,24 +197,42 @@ export function createAuth(
 	const absolute = (request: Request, target: string): string => (target.startsWith('/') ? appUrl(request) + target : target);
 	const now = () => Math.floor(config.now() / 1000);
 
-	async function token(parameters: Record<string, string>): Promise<TokenResponse> {
-		const secret = requireSecretKey(config);
+	/** A form posted to the issuer as this client. */
+	async function oauth(path: 'token' | 'revoke', parameters: Record<string, string>): Promise<Response> {
 		const form = (value: string) => encodeURIComponent(value).replace(/%20/g, '+');
-		const response = await send(config, `${config.issuer}/token`, {
+		return send(config, `${config.issuer}/oauth/${path}`, {
 			method: 'POST',
 			headers: {
 				accept: 'application/json',
 				'content-type': 'application/x-www-form-urlencoded',
-				authorization: `Basic ${base64(utf8(`${form(config.clientId)}:${form(secret)}`))}`
+				authorization: `Basic ${base64(utf8(`${form(config.clientId)}:${form(requireSecretKey(config))}`))}`
 			},
-			body: new URLSearchParams({ ...parameters, client_id: config.clientId }).toString()
+			body: new URLSearchParams(parameters).toString()
 		});
+	}
+
+	async function token(parameters: Record<string, string>): Promise<TokenResponse> {
+		const response = await oauth('token', parameters);
 		if (!response.ok) return fail(response);
 		return (await response.json()) as TokenResponse;
 	}
 
 	async function sessionCookies(session: Session, previous: Map<string, string>): Promise<string[]> {
 		return chunked(SESSION_COOKIE, await seal().session.seal(session), SESSION_MAX_AGE, previous);
+	}
+
+	/** One use of the refresh token. `null`: refused (revoked, expired, reused), so signed out. */
+	async function renew(session: Session): Promise<Session | null> {
+		try {
+			const tokens = await token({ grant_type: 'refresh_token', refresh_token: session.rt! });
+			return tokens.access_token ? { ...session, at: tokens.access_token, rt: tokens.refresh_token ?? session.rt } : null;
+		} catch (error) {
+			if (error instanceof OxariumError && error.status >= 400 && error.status < 500 && error.status !== 429) {
+				return null;
+			}
+			// Anything else: the caller decides.
+			throw error;
+		}
 	}
 
 	// One refresh per refresh token: the token is rotated on use, and a second use of the old
@@ -224,24 +243,8 @@ export function createAuth(
 		const known = refreshes.get(key);
 		if (known) return known.result;
 		const result = (async (): Promise<Session | null> => {
-			let tokens: TokenResponse;
-			try {
-				tokens = await token({ grant_type: 'refresh_token', refresh_token: key });
-			} catch (error) {
-				// Refused (revoked, expired, reused): signed out. Anything else: the caller decides.
-				if (error instanceof OxariumError && error.status >= 400 && error.status < 500 && error.status !== 429) {
-					return null;
-				}
-				throw error;
-			}
-			if (!tokens.access_token) return null;
-			const claims = await verifier.verify(tokens.access_token);
-			return {
-				at: tokens.access_token,
-				rt: tokens.refresh_token ?? key,
-				exp: claims.exp,
-				profile: session.profile
-			};
+			const renewed = await renew(session);
+			return renewed && { ...renewed, exp: (await check(renewed.at, ACCESS_AUDIENCE)).exp };
 		})();
 		refreshes.set(key, { result, at: config.now() });
 		result.catch(() => refreshes.delete(key));
@@ -257,15 +260,15 @@ export function createAuth(
 		let session = await seal().session.open<Session>(readChunked(SESSION_COOKIE, cookies));
 		if (!session || typeof session.at !== 'string') return null;
 
-		// A server that got a domain, or a restored one: the refresh token goes on under the new name,
-		// the access token does not. Nobody signs in again for that.
+		// A server that got a domain, a restored one, or a session from version 0.1: the refresh token goes
+		// on at the new address, the access token does not. Nobody signs in again for that.
 		const elsewhere = issuedElsewhere(session.at, config.issuer);
 		if ((elsewhere || session.exp - now() < REFRESH_BEFORE) && session.rt && !headersOnly(input)) {
 			let renewed: Session | null;
 			try {
 				renewed = await refresh(session);
 			} catch (error) {
-				// The sign-in host is unreachable: the access token still stands while it is valid.
+				// The server is unreachable: the access token still stands while it is valid.
 				if (elsewhere || session.exp <= now()) throw error;
 				renewed = session;
 			}
@@ -279,7 +282,7 @@ export function createAuth(
 			}
 		}
 		try {
-			return { session, claims: await verifier.verify(session.at) };
+			return { session, claims: await check(session.at, ACCESS_AUDIENCE) };
 		} catch (error) {
 			if (error instanceof OxariumError && error.code === 'invalid_token') {
 				setCookies(input, clearChunked(SESSION_COOKIE, cookies));
@@ -333,8 +336,8 @@ export function createAuth(
 					returnTo: safeReturnTo(url.searchParams.get('return_to'), config.routes.home, config.webOrigins),
 					redirectUri: appUrl(request) + config.routes.callback
 				};
-				const authorize = new URL(`${config.issuer}/authorize`);
-				authorize.search = new URLSearchParams({
+				const authorize = new URL(`${config.signInUrl}/oauth/authorize`);
+				const parameters: Record<string, string> = {
 					response_type: 'code',
 					client_id: config.clientId,
 					redirect_uri: transaction.redirectUri,
@@ -345,7 +348,8 @@ export function createAuth(
 					code_challenge_method: 'S256',
 					...(options.prompt ? { prompt: options.prompt } : {}),
 					...(options.loginHint ? { login_hint: options.loginHint } : {})
-				}).toString();
+				};
+				for (const [name, value] of Object.entries(parameters)) authorize.searchParams.set(name, value);
 				return redirect(authorize.href, [
 					cookie(TRANSACTION_COOKIE, await seal().transaction.seal(transaction), TRANSACTION_MAX_AGE)
 				]);
@@ -369,6 +373,9 @@ export function createAuth(
 				// Without the cookie of the browser that started the flow, or with another state,
 				// this answer is not ours to take (login CSRF).
 				if (!transaction || !state || !timingSafeEqual(state, transaction.state)) return failed('invalid_state');
+				// The page is on another host than the issuer, so an answer says whose it is (RFC 9207). A code
+				// of another issuer, or of nobody, goes nowhere; its error says nothing about this sign-in either.
+				if (url.searchParams.get('iss') !== config.issuer) return failed('invalid_issuer');
 				const refused = url.searchParams.get('error');
 				if (refused) return failed(/^[a-z_]{1,40}$/.test(refused) ? refused : 'sign_in_failed');
 				const code = url.searchParams.get('code');
@@ -384,8 +391,8 @@ export function createAuth(
 					});
 					if (!tokens.access_token || !tokens.id_token) return failed('sign_in_failed');
 					const [id, access] = await Promise.all([
-						verifier.verify(tokens.id_token),
-						verifier.verify(tokens.access_token)
+						check(tokens.id_token, config.clientId),
+						check(tokens.access_token, ACCESS_AUDIENCE)
 					]);
 					if (typeof id.nonce !== 'string' || !timingSafeEqual(id.nonce, transaction.nonce)) {
 						return failed('invalid_state');
@@ -424,18 +431,10 @@ export function createAuth(
 				const cookies = readCookies(request.headers.get('cookie'));
 				const session = await seal().session.open<Session>(readChunked(SESSION_COOKIE, cookies));
 				if (session?.rt) {
-					const form = (value: string) => encodeURIComponent(value).replace(/%20/g, '+');
-					// Best effort: the cookie is cleared whatever the sign-in host answers.
-					await send(config, `${config.issuer}/revoke`, {
-						method: 'POST',
-						headers: {
-							'content-type': 'application/x-www-form-urlencoded',
-							authorization: `Basic ${base64(utf8(`${form(config.clientId)}:${form(requireSecretKey(config))}`))}`
-						},
-						body: new URLSearchParams({ token: session.rt, token_type_hint: 'refresh_token' }).toString()
-					}).catch(() => undefined);
+					// Best effort: the cookie is cleared whatever the server answers.
+					await oauth('revoke', { token: session.rt, token_type_hint: 'refresh_token' }).catch(() => undefined);
 				}
-				const end = new URL(`${config.issuer}/logout`);
+				const end = new URL(`${config.signInUrl}/logout`);
 				end.search = new URLSearchParams({
 					client_id: config.clientId,
 					post_logout_redirect_uri: absolute(request, config.routes.home)

@@ -1,6 +1,6 @@
 import { type Auth, createAuth } from './auth.js';
 import { type OxariumOptions, resolveConfig } from './config.js';
-import { createVerifier, type JwtClaims } from './jwt.js';
+import { ACCESS_AUDIENCE, createTokenCheck, type JwtClaims } from './jwt.js';
 import {
 	type Analytics,
 	type Billing,
@@ -33,28 +33,25 @@ export interface Oxarium {
 		/** A route handler: verifies, skips events already handled, calls the handler of the type. */
 		handler(handlers: WebhookHandlers, options?: { store?: EventStore }): (input: RequestLike) => Promise<Response>;
 	};
-	/** Verifies an access or ID token of this project (signature, issuer, audience, expiry). */
+	/**
+	 * Verifies an access token of this environment (signature, issuer, audience, expiry). An ID token is
+	 * refused: it says who signed in, and gives nobody access.
+	 */
 	verifyToken(token: string): Promise<JwtClaims>;
 }
 
 /**
- * The server-side client. Reads `OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID` and
+ * The server-side client. Reads `OXARIUM_API_URL`, `OXARIUM_SIGN_IN_URL`, `OXARIUM_CLIENT_ID` and
  * `OXARIUM_SECRET_KEY` (set for every app deployed on Oxarium) unless given.
  * Create it once per process.
  */
 export function oxarium(options: OxariumOptions & { webhookKeys?: WebhookKey[] } = {}): Oxarium {
 	const config = resolveConfig(options);
-	const verifier = createVerifier({
-		issuer: config.issuer,
-		audience: config.clientId,
-		fetch: config.fetch,
-		now: config.now
-	});
+	const check = createTokenCheck({ issuer: config.issuer, fetch: config.fetch, now: config.now });
 	const ledger = createLedger(config);
-	const auth = createAuth(config, verifier, (id) => ledger.balances(id));
+	const auth = createAuth(config, check, (id) => ledger.balances(id));
 	const webhooks = createWebhookVerifier({
-		issuer: config.issuer,
-		clientId: config.clientId,
+		apiUrl: config.apiUrl,
 		keys: options.webhookKeys,
 		environment: options.environment,
 		env: options.env,
@@ -74,7 +71,7 @@ export function oxarium(options: OxariumOptions & { webhookKeys?: WebhookKey[] }
 				return (input) => handle(input instanceof Request ? input : input.req.raw);
 			}
 		},
-		verifyToken: (token) => verifier.verify(token)
+		verifyToken: (token) => check(token, ACCESS_AUDIENCE)
 	};
 }
 
