@@ -321,6 +321,28 @@ describe('session', () => {
 		expect(jar.names()).toEqual([]);
 	});
 
+	it('an answer that was issued elsewhere is refreshed once more', async () => {
+		// While the app is deployed, an instance with version 0.1 refreshed this session a moment ago.
+		const token = mock.refreshToken(user.id, 'old', 'production');
+		await mock.usedAtSignInHost(token);
+		const jar = await oldSession(token);
+		const requests = [1, 2, 3].map((n) => get(`/api/${n}`, jar));
+		const users = await Promise.all(requests.map((request) => ox.auth.requireUser(request)));
+		expect(users.map((signed) => claimsOf(signed.accessToken).iss)).toEqual([ISSUER, ISSUER, ISSUER]);
+		expect(mock.state.tokenCalls).toBe(2);
+		jar.take(ox.auth.respond(requests[0]!, new Response()));
+		await ox.auth.requireUser(get('/api/me', jar));
+		expect(mock.state.tokenCalls).toBe(2);
+	});
+
+	it('only once: a server that goes on naming another issuer is an error, not a loop', async () => {
+		const { jar } = await signIn();
+		mock.state.apiUrl = 'https://renamed.apps.example.test';
+		mock.advance(600);
+		await expect(ox.auth.getUser(get('/', jar))).rejects.toMatchObject({ code: 'invalid_token', message: /wrong issuer/ });
+		expect(mock.state.tokenCalls).toBe(3);
+	});
+
 	it('an ID token is no session', async () => {
 		const session = { at: await mock.idToken(user), rt: undefined, exp: Math.floor(mock.now() / 1000) + 600, profile: {} };
 		const jar = new Jar();
