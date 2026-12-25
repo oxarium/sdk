@@ -1,4 +1,4 @@
-import { type Config, requireSecretKey } from './config.js';
+import { type Config, isLoopback, requireSecretKey } from './config.js';
 import { applySetCookies, chunked, clearChunked, cookie, readChunked, readCookies } from './cookies.js';
 import { base64, base64url, fromBase64, randomToken, sha256, text, timingSafeEqual, utf8 } from './encoding.js';
 import { OxariumError } from './errors.js';
@@ -327,6 +327,32 @@ export function createAuth(
 		return new OxariumError('signed_out', 'not signed in', { status: 401, response });
 	}
 
+	/**
+	 * Where a sign-in starts. An app's hostname says which environment it is; a developer's machine
+	 * has none, so there the server says where to go, and its address is used with the query it has.
+	 */
+	let discovered: Promise<string> | undefined;
+	async function authorizationEndpoint(app: string): Promise<URL> {
+		if (!isLoopback(new URL(app))) return new URL(`${config.signInUrl}/oauth/authorize`);
+		discovered ??= discover().catch((error: unknown) => {
+			discovered = undefined;
+			throw error;
+		});
+		return new URL(await discovered);
+	}
+
+	async function discover(): Promise<string> {
+		const response = await send(config, `${config.issuer}/.well-known/openid-configuration`, {
+			headers: { accept: 'application/json' }
+		});
+		if (!response.ok) return fail(response);
+		const found = (await response.json()) as { issuer?: string; authorization_endpoint?: string };
+		if (found.issuer !== config.issuer || !found.authorization_endpoint) {
+			throw new OxariumError('configuration', `the server names ${found.issuer} as the issuer, not ${config.issuer}`);
+		}
+		return found.authorization_endpoint;
+	}
+
 	const auth: Auth = {
 		login(options = {}) {
 			return async (input) => {
@@ -339,7 +365,7 @@ export function createAuth(
 					returnTo: safeReturnTo(url.searchParams.get('return_to'), config.routes.home, config.webOrigins),
 					redirectUri: appUrl(request) + config.routes.callback
 				};
-				const authorize = new URL(`${config.signInUrl}/oauth/authorize`);
+				const authorize = await authorizationEndpoint(appUrl(request));
 				const parameters: Record<string, string> = {
 					response_type: 'code',
 					client_id: config.clientId,

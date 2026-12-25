@@ -526,6 +526,47 @@ describe('a preview, at an address of its own', () => {
 	});
 });
 
+describe("a developer's machine", () => {
+	const local = (options: OxariumOptions = {}) => create({ appUrl: undefined, env: {}, ...options });
+	const visit = (path: string, jar = new Jar(), host = 'localhost') => new Request(`http://${host}:3000${path}`, { headers: { cookie: jar.header } });
+	const asked = () => mock.calls.filter((call) => call.path === '/auth/v1/.well-known/openid-configuration').length;
+
+	it('signs in at the environment whose address it has', async () => {
+		const environments = [
+			['production', API_URL, SECRET_KEY, null],
+			['preview', PREVIEW_URL, PREVIEW_SECRET_KEY, 'pr-7']
+		] as const;
+		for (const [environment, apiUrl, secretKey, named] of environments) {
+			const app = local({ apiUrl, secretKey });
+			const jar = new Jar();
+			const started = await app.auth.login()(visit('/auth/login'));
+			jar.take(started);
+			// The server's address as it is, with the preview it names, and ours after it.
+			const location = new URL(started.headers.get('location')!);
+			expect(location.searchParams.get('preview')).toBe(named);
+			expect(location.searchParams.get('redirect_uri')).toBe('http://localhost:3000/auth/callback');
+			const finished = await app.auth.callback()(visit(mock.authorize(location.href, user).slice('http://localhost:3000'.length), jar));
+			expect(finished.headers.get('location')).toBe('http://localhost:3000/');
+			jar.take(finished);
+			expect((await app.auth.requireUser(visit('/', jar))).environment).toBe(environment);
+		}
+	});
+
+	it('asks for the page once, and again after a failure', async () => {
+		const app = local();
+		mock.state.down = true;
+		await expect(app.auth.login()(visit('/auth/login'))).rejects.toMatchObject({ code: 'network' });
+		mock.state.down = false;
+		for (const host of ['localhost', '127.0.0.1', '[::1]']) expect((await app.auth.login()(visit('/auth/login', new Jar(), host))).status).toBe(302);
+		expect(asked()).toBe(1);
+	});
+
+	it('goes nowhere on the word of another issuer', async () => {
+		mock.state.apiUrl = 'https://renamed.apps.example.test';
+		await expect(local().auth.login()(visit('/auth/login'))).rejects.toMatchObject({ code: 'configuration', message: /renamed\.apps/ });
+	});
+});
+
 describe('tokens for the app itself', () => {
 	it('verifyToken takes an access token of this environment, and no ID token', async () => {
 		expect((await ox.verifyToken(await mock.accessToken(user))).sub).toBe(user.id);
