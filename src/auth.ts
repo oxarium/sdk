@@ -243,7 +243,10 @@ export function createAuth(
 		const known = refreshes.get(key);
 		if (known) return known.result;
 		const result = (async (): Promise<Session | null> => {
-			const renewed = await renew(session);
+			let renewed = await renew(session);
+			// A refresh token used twice within half a minute gets the first answer again. If an instance of
+			// the app with another issuer asked first, only the refresh token in it is of use here.
+			if (renewed && issuedElsewhere(renewed.at, config.issuer)) renewed = await renew(renewed);
 			return renewed && { ...renewed, exp: (await check(renewed.at, ACCESS_AUDIENCE)).exp };
 		})();
 		refreshes.set(key, { result, at: config.now() });
