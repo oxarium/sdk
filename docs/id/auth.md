@@ -77,7 +77,7 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
 - **Mengembalikan pengguna ke suatu halaman:** `/auth/login?return_to=/pricing`. Hanya path
   aplikasi Anda sendiri yang diterima.
 - **Langsung tahu saat pengguna diblokir atau keluar di tempat lain:**
-  `ox.auth.requireUser(request, { fresh: true })` bertanya ke host sign-in; gunakan sebelum
+  `ox.auth.requireUser(request, { fresh: true })` bertanya ke server; gunakan sebelum
   tindakan sensitif. Tanpa itu, sesi dipercaya hingga 10 menit.
 - **Menyimpan data tentang pengguna** (paket, peran):
   `await ox.users.setAttributes(user.id, { plan: 'pro' })`, dibaca sebagai
@@ -110,13 +110,16 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
 - **Di belakang proxy** aplikasi bisa melihat alamatnya sendiri sebagai
   `http://localhost:8080`, dan sign-in akan kembali ke sana. Atur `OXARIUM_URL` (atau
   `oxarium({ appUrl })`) ke alamat publik, misalnya `https://app.example.com`.
-- **Berjalan di luar Oxarium:** atur sendiri ketiga variabel, atau berikan
-  `oxarium({ issuer, clientId, secretKey })`. Di runtime edge, berikan binding-nya:
+- **Berjalan di luar Oxarium:** atur sendiri keempat variabel, atau berikan
+  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. Di runtime edge, berikan binding-nya:
   `oxarium({ env })`.
+- **Di komputer Anda sendiri:** tambahkan `http://localhost:3000/auth/callback` ke alamat redirect
+  proyek. Variabelnya menentukan di mana Anda masuk: `OXARIUM_API_URL` milik preview berakhir dengan
+  `/preview/<nama>`, dan dengan itu Anda masuk ke preview tersebut.
 
 ## Yang dikerjakan SDK untuk Anda
 
-Authorization code dengan PKCE (S256), `state` dan `nonce` diperiksa, token diverifikasi dengan
-kunci workspace (ES256, issuer dan audience harus persis), refresh token dirotasi, cookie sesi
+Authorization code dengan PKCE (S256), `state`, `nonce`, dan issuer jawaban diperiksa, token
+diverifikasi dengan kunci proyek (ES256, issuer dan audience harus persis), refresh token dirotasi, cookie sesi
 `__Host-oxa_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, AES-256-GCM). Merotasi secret key
 mengeluarkan semua pengguna.

@@ -1,7 +1,7 @@
 # @oxarium/sdk guides
 
 One page per task. Each starts from an app that is already deployed on Oxarium, where
-`OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID` and `OXARIUM_SECRET_KEY` are set for you.
+`OXARIUM_API_URL`, `OXARIUM_SIGN_IN_URL`, `OXARIUM_CLIENT_ID` and `OXARIUM_SECRET_KEY` are set for you.
 
 | Task | English | Bahasa Indonesia |
 | --- | --- | --- |

@@ -77,7 +77,7 @@ That is all. Deploy, open the app, sign in.
 - **Send someone back to a page:** `/auth/login?return_to=/pricing`. Only paths of your own app
   are accepted.
 - **Know at once when a user is banned or signs out elsewhere:**
-  `ox.auth.requireUser(request, { fresh: true })` asks the sign-in host; use it before
+  `ox.auth.requireUser(request, { fresh: true })` asks the server; use it before
   sensitive actions. Without it a session is trusted for up to 10 minutes.
 - **Store facts about a user** (plan, role): `await ox.users.setAttributes(user.id, { plan: 'pro' })`,
   read as `user.attributes.plan`. Define the attributes in the dashboard first.
@@ -108,12 +108,16 @@ That is all. Deploy, open the app, sign in.
 - **Behind a proxy** the app may see its own address as `http://localhost:8080`, and sign-in
   would return there. Set `OXARIUM_URL` (or `oxarium({ appUrl })`) to the public address,
   e.g. `https://app.example.com`.
-- **Running outside Oxarium:** set the three variables yourself, or pass
-  `oxarium({ issuer, clientId, secretKey })`. On edge runtimes pass the bindings: `oxarium({ env })`.
+- **Running outside Oxarium:** set the four variables yourself, or pass
+  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. On edge runtimes pass the bindings:
+  `oxarium({ env })`.
+- **On your own machine:** add `http://localhost:3000/auth/callback` to the project's redirect
+  addresses. The variables decide where you sign in: a preview's have an `OXARIUM_API_URL` that ends
+  in `/preview/<name>`, and with them you sign in to that preview.
 
 ## What the SDK does for you
 
-Authorization code with PKCE (S256), `state` and `nonce` checked, tokens verified against the
-workspace's keys (ES256, exact issuer and audience), refresh tokens rotated, session cookie
+Authorization code with PKCE (S256), `state`, `nonce` and the answer's issuer checked, tokens verified
+against the project's keys (ES256, exact issuer and audience), refresh tokens rotated, session cookie
 `__Host-oxa_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, AES-256-GCM). Rotating the secret
 key signs everyone out.

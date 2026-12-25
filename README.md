@@ -8,7 +8,7 @@ Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
 - Runs on Node 20+, Bun, Deno and edge runtimes. Handlers take a Web `Request` and return a `Response`.
 - The browser never holds a token or a key. The session is an encrypted, `HttpOnly` cookie.
 
-**Status:** early development, version 0.1, not yet published to npm. The API may still change
+**Status:** early development, version 0.2, not yet published to npm. The API may still change
 before 1.0.
 
 ```sh
@@ -17,9 +17,10 @@ npm install @oxarium/sdk
 
 Using Oxarium? Start at **[oxarium/oxarium](https://github.com/oxarium/oxarium)**: installation, documentation and issues.
 
-An app deployed on Oxarium already has `OXARIUM_AUTH_ISSUER`, `OXARIUM_CLIENT_ID` and
-`OXARIUM_SECRET_KEY`. Elsewhere, set them or pass `{ issuer, clientId, secretKey }`.
-On edge runtimes pass the bindings: `oxarium({ env })`.
+An app deployed on Oxarium 0.1.0-rc.4 or newer already has `OXARIUM_API_URL`, `OXARIUM_SIGN_IN_URL`,
+`OXARIUM_CLIENT_ID` and `OXARIUM_SECRET_KEY`. Elsewhere, set them or pass
+`{ apiUrl, signInUrl, clientId, secretKey }`. On edge runtimes pass the bindings: `oxarium({ env })`.
+Your app uses version 0.1? See [From 0.1 to 0.2](#from-01-to-02).
 
 Guides, one per task, in English and Bahasa Indonesia: [`docs/`](docs/README.md). Working apps
 for the two templates the CLI ships: [`examples/nextjs`](examples/nextjs) and
@@ -45,7 +46,7 @@ app.onError((error) => (isOxariumError(error) && error.response) || new Response
 
 `requireUser` throws an `OxariumError` (`code: 'signed_out'`) whose `response` is a 401 for API
 calls and a redirect to `/auth/login?return_to=…` for page loads. `getUser` returns `null` instead.
-`{ fresh: true }` asks the sign-in host, so a ban or a sign-out elsewhere counts at once.
+`{ fresh: true }` asks the server, so a ban or a sign-out elsewhere counts at once.
 
 In the browser: `import { login, logout } from '@oxarium/sdk/client'`.
 
@@ -147,9 +148,13 @@ const event = await verifier.verify(rawBody, request.headers);   // the bytes as
 
 ```ts
 import { createVerifier } from '@oxarium/sdk/jwt';
-const verifier = createVerifier({ issuer: 'https://acme.auth.example.com', audience: 'my-project-ref' });
+const verifier = createVerifier({ issuer: `${process.env.OXARIUM_API_URL}/auth/v1` });
 const claims = await verifier.verify(bearerToken);   // ES256 only; iss, aud, exp checked; keys cached
 ```
+
+This takes access tokens (`user.accessToken`). Production and every preview have an issuer of their
+own, so a preview's token is refused in production. An ID token is refused as well: it tells the app
+who signed in, and gives nobody access. To check one, pass the client id as `audience`.
 
 ## Errors
 
@@ -161,12 +166,36 @@ Every failure is an `OxariumError` with `code` (the API's problem code, e.g. `in
 ## Security notes
 
 - Authorization code with PKCE `S256` only. `state` and `nonce` are checked in constant time; the
-  callback is refused without the cookie of the browser that started the sign-in.
+  callback is refused without the cookie of the browser that started the sign-in, and when the
+  answer does not name this environment's issuer (`iss`, RFC 9207).
 - Session cookie `__Host-oxa_session`: AES-256-GCM with a key derived (HKDF-SHA-256) from the
   secret key. Rotating the secret key signs everyone out of the app.
 - Refresh tokens are rotated on every use. Concurrent requests in one process share one refresh.
-- Tokens: ES256 only, exact issuer and audience, 30 s of clock difference.
-- The SDK only ever talks to the issuer's host and never follows redirects with a key or token.
+- Tokens: ES256 only, exact issuer and audience, 30 s of clock difference. A session holds an access
+  token; an ID token is taken nowhere but at the callback.
+- The SDK only ever talks to the project's API host and never follows redirects with a key or token.
+
+## From 0.1 to 0.2
+
+Each project now issues its own tokens, at its own address, and each preview has an address below it.
+Go in this order:
+
+1. Update the server to 0.1.0-rc.4 or newer. It adds the new variables; apps on version 0.1 go on working.
+2. Deploy your app again with version 0.2 of this package. Variables reach an app when it is deployed.
+   People stay signed in; in a preview they sign in once more.
+
+Server 0.1.0 no longer signs anybody in to an app that is on version 0.1.
+
+| 0.1 | 0.2 |
+| --- | --- |
+| `OXARIUM_AUTH_ISSUER` | `OXARIUM_API_URL` and `OXARIUM_SIGN_IN_URL` (the old one is not read) |
+| `oxarium({ issuer })` | `oxarium({ apiUrl, signInUrl })` |
+| `createVerifier({ issuer, audience: clientId })` | ``createVerifier({ issuer: `${apiUrl}/auth/v1` })`` |
+| `createWebhookVerifier({ issuer, clientId })` | `createWebhookVerifier({ apiUrl })` |
+| `ox.verifyToken(token)` takes ID tokens too | access tokens only |
+
+An app that checks `process.env.OXARIUM_AUTH_ISSUER` to see whether sign-in is on should check
+`process.env.OXARIUM_CLIENT_ID` instead.
 
 ## Development
 
