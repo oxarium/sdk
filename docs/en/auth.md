@@ -109,7 +109,9 @@ That is all. Deploy, open the app, sign in.
   would return there. Set `OXARIUM_URL` (or `oxarium({ appUrl })`) to the public address,
   e.g. `https://app.example.com`.
 - **Running outside Oxarium:** set the four variables yourself, or pass
-  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. On edge runtimes pass the bindings:
+  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. The project's **Sign-in** in the console shows
+  the API URL, the client id and the address of the sign-in page; `OXARIUM_SIGN_IN_URL` is that address
+  without its path. **Rotate** there shows a new secret key once. On edge runtimes pass the bindings:
   `oxarium({ env })`.
 - **On your own machine:** add `http://localhost:3000/auth/callback` to the project's redirect
   addresses. The variables decide where you sign in: a preview's have an `OXARIUM_API_URL` that ends

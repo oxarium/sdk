@@ -111,7 +111,9 @@ Selesai. Deploy, buka aplikasi, lalu masuk.
   `http://localhost:8080`, dan sign-in akan kembali ke sana. Atur `OXARIUM_URL` (atau
   `oxarium({ appUrl })`) ke alamat publik, misalnya `https://app.example.com`.
 - **Berjalan di luar Oxarium:** atur sendiri keempat variabel, atau berikan
-  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. Di runtime edge, berikan binding-nya:
+  `oxarium({ apiUrl, signInUrl, clientId, secretKey })`. **Login pengguna** milik proyek di konsol
+  menampilkan URL API, client ID, dan alamat halaman login; `OXARIUM_SIGN_IN_URL` adalah alamat itu tanpa
+  path-nya. **Ganti** di sana menampilkan secret key baru satu kali. Di runtime edge, berikan binding-nya:
   `oxarium({ env })`.
 - **Di komputer Anda sendiri:** tambahkan `http://localhost:3000/auth/callback` ke alamat redirect
   proyek. Variabelnya menentukan di mana Anda masuk: `OXARIUM_API_URL` milik preview berakhir dengan
