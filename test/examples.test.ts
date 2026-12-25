@@ -219,7 +219,7 @@ describe('example: nextjs, the page', () => {
 			// The access token ran out while the tab was idle; the next page load is one request.
 			mock.advance(600);
 			vi.setSystemTime(mock.now());
-			const refreshes = () => mock.calls.filter((call) => call.path === '/token').length;
+			const refreshes = () => mock.calls.filter((call) => call.path === '/auth/v1/oauth/token').length;
 			const count = refreshes();
 			const page = (await (await browser('/')).json()) as { user: { email: string } | null };
 			expect(page.user?.email).toBe('rani@example.com');
