@@ -1,6 +1,6 @@
 {
 	"name": "@oxarium/sdk",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Auth, billing, ledger, analytics and webhooks for apps on Oxarium",
 	"license": "Apache-2.0",
 	"type": "module",
