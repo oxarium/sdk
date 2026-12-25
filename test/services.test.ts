@@ -45,6 +45,13 @@ describe('users', () => {
 		await expect(ox.users.get('../checkouts')).rejects.toMatchObject({ code: 'not_found' });
 		expect(mock.calls.at(-1)!.path).toBe('/v1/users/..%2Fcheckouts');
 		await expect(ox.users.get(`${user.id}?x=1#`)).rejects.toMatchObject({ code: 'not_found' });
+		// A URL has no way to say `..` as a name: nothing is asked.
+		const asked = mock.calls.length;
+		for (const id of ['.', '..']) {
+			await expect(ox.users.setAttributes(id, { plan: 'pro' })).rejects.toMatchObject({ code: 'not_found' });
+			await expect(ox.billing.getPayment(id)).rejects.toMatchObject({ code: 'not_found' });
+		}
+		expect(mock.calls.length).toBe(asked);
 	});
 });
 

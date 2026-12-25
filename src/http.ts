@@ -61,6 +61,8 @@ export async function api<T>(
 	path: string,
 	request: ApiRequest = {}
 ): Promise<T> {
+	// `fetch` resolves these two however they are written: an id of `..` would call another path.
+	if (/\/\.\.?(\/|$)/.test(path)) throw new OxariumError('not_found', 'no such id', { status: 404 });
 	const url = new URL(path, config.issuer);
 	for (const [name, value] of Object.entries(request.query ?? {})) {
 		if (value !== undefined) url.searchParams.set(name, String(value));
