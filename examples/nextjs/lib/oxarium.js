@@ -1,6 +1,6 @@
 import { isOxariumError, oxarium } from '@oxarium/sdk';
 
-// Reads OXARIUM_AUTH_ISSUER, OXARIUM_CLIENT_ID and OXARIUM_SECRET_KEY, which the platform sets.
+// Reads OXARIUM_API_URL, OXARIUM_SIGN_IN_URL, OXARIUM_CLIENT_ID and OXARIUM_SECRET_KEY, which the platform sets.
 export const ox = oxarium();
 
 /** Runs a route handler; a signed-out caller gets the SDK's own answer (401, or the way to sign in). */

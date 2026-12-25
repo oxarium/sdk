@@ -25,7 +25,7 @@ export const POST = ox.webhooks.handler({ 'payment.paid': async (event) => { /* 
 The handler:
 
 - checks the Ed25519 signature over the exact bytes received, with the project's public keys
-  (fetched from the sign-in host and cached);
+  (fetched from `OXARIUM_API_URL` and cached);
 - refuses calls older than 5 minutes;
 - refuses an event of the other kind of environment (see below);
 - answers 200 without running your code for an event id it has already handled;

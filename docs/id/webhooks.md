@@ -25,7 +25,7 @@ export const POST = ox.webhooks.handler({ 'payment.paid': async (event) => { /* 
 Handler ini:
 
 - memeriksa tanda tangan Ed25519 atas byte yang diterima persis, dengan kunci publik proyek
-  (diambil dari host sign-in lalu di-cache);
+  (diambil dari `OXARIUM_API_URL` lalu di-cache);
 - menolak panggilan yang lebih tua dari 5 menit;
 - menolak event dari jenis environment yang lain (lihat di bawah);
 - menjawab 200 tanpa menjalankan kode Anda untuk id event yang sudah ditangani;
