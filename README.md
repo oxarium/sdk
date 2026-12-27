@@ -19,8 +19,8 @@ An app from `oxa init` has it already.
 
 Using Oxarium? Start at **[oxarium/oxarium](https://github.com/oxarium/oxarium)**: installation, documentation and issues.
 
-An app deployed on Oxarium 0.1.0-rc.4 or newer already has `OXARIUM_API_URL`, `OXARIUM_SIGN_IN_URL`,
-`OXARIUM_CLIENT_ID` and `OXARIUM_SECRET_KEY`. Elsewhere, set them or pass
+An app deployed on Oxarium already has `OXARIUM_API_URL`, `OXARIUM_SIGN_IN_URL`, `OXARIUM_CLIENT_ID`
+and `OXARIUM_SECRET_KEY`. Elsewhere, set them or pass
 `{ apiUrl, signInUrl, clientId, secretKey }`. On edge runtimes pass the bindings: `oxarium({ env })`.
 Your app uses version 0.1? See [From 0.1 to 0.2](#from-01-to-02).
 
@@ -182,11 +182,11 @@ Every failure is an `OxariumError` with `code` (the API's problem code, e.g. `in
 Each project now issues its own tokens, at its own address, and each preview has an address below it.
 Go in this order:
 
-1. Update the server to 0.1.0-rc.4 or newer. It adds the new variables; apps on version 0.1 go on working.
+1. Update the server to 0.1.0 or newer. It adds the new variables; apps on version 0.1 go on working.
 2. Deploy your app again with version 0.2 of this package. Variables reach an app when it is deployed.
    People stay signed in; in a preview they sign in once more.
 
-Server 0.1.0 no longer signs anybody in to an app that is on version 0.1.
+Server 0.2.0 will no longer sign anybody in to an app that is on version 0.1.
 
 | 0.1 | 0.2 |
 | --- | --- |
