@@ -1,0 +1,65 @@
+# Release of the package.
+# - tag v<version>: a GitHub release with the package as `npm pack` makes it. npm, pnpm, yarn and
+#   bun install it from its address. A version with a suffix (v0.3.0-rc.1) is a pre-release.
+# - workflow_dispatch: the same package, kept with the run; nothing is published.
+# Actions are pinned by commit SHA; only GITHUB_TOKEN is used.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the release on a tag
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag is the version of the package
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: npm ci --ignore-scripts
+      - run: npm run ci
+      - name: Package
+        run: |
+          mkdir out
+          npm pack --ignore-scripts --pack-destination out
+          (cd out && sha256sum ./*.tgz | tee ../SHA256SUMS)
+      - name: An app installs it and loads every entry
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$GITHUB_WORKSPACE"/out/*.tgz
+          for entry in '' /client /jwt /webhooks; do
+            node --input-type=module -e "console.log('@oxarium/sdk$entry:', Object.keys(await import('@oxarium/sdk$entry')).join(' '))"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package
+          path: out/
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          file=$(basename out/*.tgz)
+          kind=--latest; [[ "$GITHUB_REF_NAME" == *-* ]] && kind='--prerelease --latest=false'
+          {
+            echo '```sh'
+            echo "npm install https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file"
+            echo '```'
+          } > notes.md
+          # shellcheck disable=SC2086
+          gh release create "$GITHUB_REF_NAME" --verify-tag $kind --title "$GITHUB_REF_NAME" --notes-file notes.md "out/$file" SHA256SUMS

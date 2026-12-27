@@ -6,7 +6,7 @@ melihat token: sesi disimpan dalam cookie terenkripsi yang `HttpOnly`.
 ## 1. Pasang
 
 ```sh
-npm install @oxarium/sdk
+npm install https://github.com/oxarium/sdk/releases/download/v0.2.0/oxarium-sdk-0.2.0.tgz
 ```
 
 ## 2. Tambahkan tiga route

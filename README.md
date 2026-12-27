@@ -8,12 +8,14 @@ Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
 - Runs on Node 20+, Bun, Deno and edge runtimes. Handlers take a Web `Request` and return a `Response`.
 - The browser never holds a token or a key. The session is an encrypted, `HttpOnly` cookie.
 
-**Status:** early development, version 0.2, not yet published to npm. The API may still change
-before 1.0.
+**Status:** version 0.2. The API may still change before 1.0. The package is in this repository's
+[releases](https://github.com/oxarium/sdk/releases), not on npm yet:
 
 ```sh
-npm install @oxarium/sdk
+npm install https://github.com/oxarium/sdk/releases/download/v0.2.0/oxarium-sdk-0.2.0.tgz
 ```
+
+An app from `oxa init` has it already.
 
 Using Oxarium? Start at **[oxarium/oxarium](https://github.com/oxarium/oxarium)**: installation, documentation and issues.
 

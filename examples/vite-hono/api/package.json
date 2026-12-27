@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@oxarium/sdk": "^0.1.0",
+    "@oxarium/sdk": "https://github.com/oxarium/sdk/releases/download/v0.2.0/oxarium-sdk-0.2.0.tgz",
     "hono": "5.0.2"
   },
   "engines": {

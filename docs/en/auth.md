@@ -6,7 +6,7 @@ session is an encrypted, `HttpOnly` cookie.
 ## 1. Install
 
 ```sh
-npm install @oxarium/sdk
+npm install https://github.com/oxarium/sdk/releases/download/v0.2.0/oxarium-sdk-0.2.0.tgz
 ```
 
 ## 2. Add the three routes
