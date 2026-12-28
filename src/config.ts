@@ -42,16 +42,20 @@ export interface Routes {
 	home: string;
 }
 
-export interface Config {
+/** What a call to the server API needs. */
+export interface Caller {
 	/** Without a slash at the end. It may have a path, so paths are appended to it, never resolved against it. */
 	apiUrl: string;
+	secretKey: string | undefined;
+	fetch: typeof fetch;
+}
+
+export interface Config extends Caller {
 	signInUrl: string;
 	/** Who issues this environment's tokens. */
 	issuer: string;
 	clientId: string;
-	secretKey: string | undefined;
 	appUrl: string | undefined;
-	fetch: typeof fetch;
 	routes: Routes;
 	webOrigins: string[];
 	scopes: string[];
@@ -93,33 +97,41 @@ function origin(value: string, name: string): string {
 	return found;
 }
 
+/** Neither is there on an older server, or in an app that has not been deployed since. */
+function recent(name: 'OXARIUM_API_URL' | 'OXARIUM_SIGN_IN_URL', value: string | undefined, while_: string): string {
+	if (value) return value;
+	throw new OxariumError(
+		'configuration',
+		`${name} is not set. The server sets it from 0.1.0-rc.4 on, while ${while_} on; an app gets it when it is deployed again`
+	);
+}
+
+/** The API's address and the key: all that an app needs that signs nobody in. */
+export function resolveCaller(options: Pick<OxariumOptions, 'apiUrl' | 'secretKey' | 'env' | 'fetch'>, while_: string): Caller {
+	const env = options.env ?? processEnv();
+	const fetcher = options.fetch ?? globalThis.fetch;
+	return {
+		apiUrl: address(recent('OXARIUM_API_URL', options.apiUrl ?? env.OXARIUM_API_URL, while_), 'apiUrl'),
+		secretKey: options.secretKey ?? env.OXARIUM_SECRET_KEY,
+		// Unbound `fetch` throws "Illegal invocation" on some runtimes.
+		fetch: (input, init) => fetcher(input, init)
+	};
+}
+
 export function resolveConfig(options: OxariumOptions = {}): Config {
 	const env = options.env ?? processEnv();
-	// Neither is there on an older server, or in an app that has not been deployed since.
-	const recent = (name: 'OXARIUM_API_URL' | 'OXARIUM_SIGN_IN_URL', given: string | undefined): string => {
-		const value = given ?? env[name];
-		if (value) return value;
-		throw new OxariumError(
-			'configuration',
-			`${name} is not set. The server sets it from 0.1.0-rc.4 on, while sign-in is on; an app gets it when it is deployed again`
-		);
-	};
-	const apiUrl = address(recent('OXARIUM_API_URL', options.apiUrl), 'apiUrl');
-	const signInUrl = origin(recent('OXARIUM_SIGN_IN_URL', options.signInUrl), 'signInUrl');
+	const caller = resolveCaller(options, 'sign-in is');
+	const signInUrl = origin(recent('OXARIUM_SIGN_IN_URL', options.signInUrl ?? env.OXARIUM_SIGN_IN_URL, 'sign-in is'), 'signInUrl');
 	const clientId = options.clientId ?? env.OXARIUM_CLIENT_ID;
 	if (!clientId) throw new OxariumError('configuration', 'OXARIUM_CLIENT_ID is not set');
 	const appUrl = options.appUrl ?? env.OXARIUM_URL;
-	const fetcher = options.fetch ?? globalThis.fetch;
 	const webOrigins = (options.webOrigins ?? []).map((value) => origin(value, 'webOrigins'));
 	return {
-		apiUrl,
+		...caller,
 		signInUrl,
-		issuer: `${apiUrl}/auth/v1`,
+		issuer: `${caller.apiUrl}/auth/v1`,
 		clientId,
-		secretKey: options.secretKey ?? env.OXARIUM_SECRET_KEY,
 		appUrl: appUrl ? origin(appUrl, 'appUrl') : undefined,
-		// Unbound `fetch` throws "Illegal invocation" on some runtimes.
-		fetch: (input, init) => fetcher(input, init),
 		routes: {
 			login: '/auth/login',
 			callback: '/auth/callback',
@@ -134,7 +146,7 @@ export function resolveConfig(options: OxariumOptions = {}): Config {
 	};
 }
 
-export function requireSecretKey(config: Config): string {
+export function requireSecretKey(config: Pick<Config, 'secretKey'>): string {
 	if (!config.secretKey) throw new OxariumError('configuration', 'OXARIUM_SECRET_KEY is not set');
 	return config.secretKey;
 }
