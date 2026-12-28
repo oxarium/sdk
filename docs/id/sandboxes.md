@@ -50,7 +50,6 @@ await sandboxes.run({
   files: { 'main.py': code },
   command: ['sh', '-c', 'pip install -q pandas && python main.py'],
   internet: true,
-  memoryMb: 1024,
   timeoutS: 120,
 });
 ```
@@ -75,8 +74,9 @@ mereka kenal: `box.url(3000, { asLocalhost: true })`.
 
 ## Yang biasanya dibutuhkan berikutnya
 
-- **Ukuran:** `memoryMb` (512), `cpus` (1), `diskMb` (1024), dan lamanya: `timeoutS`. Semua sandbox
-  berbagi sebagian memori server, jadi mintalah sebanyak yang dibutuhkan kodenya.
+- **Ukuran:** `memoryMb` (512, di server kecil kurang dari itu), `cpus` (1), `diskMb` (1024), dan
+  lamanya: `timeoutS`. Semua sandbox berbagi sebagian memori server, 382 MB di server 2 GB dan 837 MB
+  di server 4 GB, jadi mintalah sebanyak yang dibutuhkan kodenya.
 - **Perintah lain di tempat yang sama:** `box.run(['npm', 'test'])`, atau `keepS: 300` di panggilan
   pertama lalu `sandboxes.get(result.sandboxId)`.
 - **Saat pengguna pergi:** kirim `signal: c.req.raw.signal`, dan perintahnya berakhir bersama

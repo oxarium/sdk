@@ -49,7 +49,6 @@ await sandboxes.run({
   files: { 'main.py': code },
   command: ['sh', '-c', 'pip install -q pandas && python main.py'],
   internet: true,
-  memoryMb: 1024,
   timeoutS: 120,
 });
 ```
@@ -74,8 +73,9 @@ you give it to can open the page. Next.js and webpack refuse names that they do 
 
 ## Things you will want next
 
-- **Sizes:** `memoryMb` (512), `cpus` (1), `diskMb` (1024), and how long: `timeoutS`. All sandboxes
-  share a part of the server's memory, so ask for what the code needs.
+- **Sizes:** `memoryMb` (512, less on a small server), `cpus` (1), `diskMb` (1024), and how long:
+  `timeoutS`. All sandboxes share a part of the server's memory, 382 MB on a server with 2 GB and
+  837 MB on one with 4 GB, so ask for what the code needs.
 - **More commands in the same place:** `box.run(['npm', 'test'])`, or `keepS: 300` in the first call
   and then `sandboxes.get(result.sandboxId)`.
 - **When the user leaves:** pass `signal: c.req.raw.signal`, and the command ends with their request.
