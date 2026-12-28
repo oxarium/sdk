@@ -1,6 +1,7 @@
 import { type Auth, createAuth } from './auth.js';
 import { type OxariumOptions, resolveConfig } from './config.js';
 import { ACCESS_AUDIENCE, createTokenCheck, type JwtClaims } from './jwt.js';
+import { type Sandboxes, sandboxesOf } from './sandboxes.js';
 import {
 	type Analytics,
 	type Billing,
@@ -27,6 +28,8 @@ export interface Oxarium {
 	billing: Billing;
 	ledger: Ledger;
 	analytics: Analytics;
+	/** Containers for code that nobody has read yet: what your users' agent wrote, for example. */
+	sandboxes: Sandboxes;
 	webhooks: {
 		/** Verifies one delivery and returns its event. `body` is the raw request body. */
 		verify(body: string | Uint8Array, headers: Headers | Record<string, string | undefined>): Promise<WebhookEvent>;
@@ -64,6 +67,7 @@ export function oxarium(options: OxariumOptions & { webhookKeys?: WebhookKey[] }
 		billing: createBilling(config, auth),
 		ledger,
 		analytics: createAnalytics(config),
+		sandboxes: sandboxesOf(config),
 		webhooks: {
 			verify: (body, headers) => webhooks.verify(body, headers),
 			handler(handlers, handlerOptions = {}) {
@@ -80,6 +84,18 @@ export { safeReturnTo, SESSION_COOKIE, type Auth, type HeadersLike, type LoginOp
 export type { OxariumOptions, Routes } from './config.js';
 export type { JwtClaims } from './jwt.js';
 export type { Analytics, Billing, CheckoutRequest, Ledger, LedgerMove, Users } from './services.js';
+export type {
+	CommandOptions,
+	CreateOptions,
+	RunResult,
+	Sandbox,
+	Sandboxes,
+	SandboxFile,
+	SandboxPort,
+	SandboxProblem,
+	SandboxRecord,
+	StartedCommand
+} from './sandboxes.js';
 export type { Page } from './http.js';
 export type {
 	Checkout,

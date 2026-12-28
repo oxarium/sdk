@@ -13,6 +13,9 @@ export type ErrorCode =
 	| 'idempotency_key_reused'
 	| 'no_payment_connection'
 	| 'user_required'
+	| 'no_room'
+	| 'sandbox_ended'
+	| 'not_supported'
 	// Raised by the SDK itself:
 	| 'configuration'
 	| 'signed_out'
@@ -20,6 +23,9 @@ export type ErrorCode =
 	| 'invalid_state'
 	| 'sign_in_failed'
 	| 'invalid_signature'
+	| 'sandbox_failed'
+	| 'not_a_file'
+	| 'not_a_folder'
 	| 'network'
 	| (string & {});
 

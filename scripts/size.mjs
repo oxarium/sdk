@@ -10,7 +10,8 @@ const budgets = [
 	{ name: '@oxarium/sdk/client', entry: 'dist/client.js', raw: 850, gzip: 500 },
 	{ name: '@oxarium/sdk/jwt', entry: 'dist/jwt.js', raw: 3200, gzip: 1700 },
 	{ name: '@oxarium/sdk/webhooks', entry: 'dist/webhooks.js', raw: 4200, gzip: 2100 },
-	{ name: '@oxarium/sdk (everything)', entry: 'dist/index.js', raw: 24000, gzip: 9500 },
+	{ name: '@oxarium/sdk/sandboxes', entry: 'dist/sandboxes.js', raw: 7000, gzip: 3100 },
+	{ name: '@oxarium/sdk (everything)', entry: 'dist/index.js', raw: 28500, gzip: 11000 },
 	// Tree shaking: importing one name must not bring the rest of the server SDK along.
 	{ name: 'import { isOxariumError }', code: "import { isOxariumError } from './dist/index.js'; console.log(isOxariumError)", raw: 600, gzip: 400 }
 ];
