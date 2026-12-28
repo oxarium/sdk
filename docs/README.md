@@ -10,6 +10,7 @@ One page per task. Each starts from an app that is already deployed on Oxarium, 
 | Charge credits per use | [en/ledger.md](en/ledger.md) | [id/ledger.md](id/ledger.md) |
 | Count page views and events without cookies | [en/analytics.md](en/analytics.md) | [id/analytics.md](id/analytics.md) |
 | React to payments and user changes | [en/webhooks.md](en/webhooks.md) | [id/webhooks.md](id/webhooks.md) |
+| Run code that your users' agent wrote | [en/sandboxes.md](en/sandboxes.md) | [id/sandboxes.md](id/sandboxes.md) |
 
 Working apps that use all of it: [`examples/nextjs`](../examples/nextjs) and
 [`examples/vite-hono`](../examples/vite-hono).

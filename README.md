@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/oxarium/sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/oxarium/sdk/actions/workflows/ci.yml)
 
-Auth, billing, ledger, analytics and webhooks for apps that run on Oxarium.
+Auth, billing, ledger, analytics, sandboxes and webhooks for apps that run on Oxarium.
 
 - TypeScript, ESM, types included. No runtime dependencies: everything is Web Crypto and `fetch`.
 - Runs on Node 20+, Bun, Deno and edge runtimes. Handlers take a Web `Request` and return a `Response`.
@@ -123,6 +123,28 @@ path without query or fragment, and sends nothing from automated browsers. Its s
 sends engagement and Web Vitals, `track(name, props)` and `identify(accessToken)`
 (`docs/en/analytics.md`).
 
+## Sandboxes
+
+Containers for code that nobody has read yet: what your users' agent wrote, for example. They have
+none of the app's variables, reach nothing of the project, and are gone afterwards. An admin switches
+them on for the project's own code.
+
+```ts
+const { exitCode, stdout, files } = await ox.sandboxes.run({
+	files: { 'main.py': code, 'data.csv': csv },
+	command: ['python', 'main.py'],
+	collect: ['out/*']
+});
+
+const box = await ox.sandboxes.create({ timeoutS: 1800 });   // one that stays
+await box.write('index.html', html);
+await box.start(['python', '-m', 'http.server', '5173']);
+const url = await box.url(5173);                             // opens in a browser, for whoever has it
+```
+
+An app without sign-in: `import { createSandboxes } from '@oxarium/sdk/sandboxes'`. The guide:
+[`docs/en/sandboxes.md`](docs/en/sandboxes.md).
+
 ## Webhooks
 
 ```ts
@@ -161,7 +183,7 @@ who signed in, and gives nobody access. To check one, pass the client id as `aud
 ## Errors
 
 Every failure is an `OxariumError` with `code` (the API's problem code, e.g. `insufficient_balance`,
-`user_required`, `no_payment_connection`, `rate_limited`, or `network`, `invalid_token`,
+`user_required`, `no_payment_connection`, `rate_limited`, `no_room`, or `network`, `invalid_token`,
 `invalid_signature`, `signed_out`, `configuration` from the SDK itself), `status`, `errors`
 (field errors), `requestId` and `retryAfter`.
 
