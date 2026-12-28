@@ -147,7 +147,10 @@ export interface Sandbox {
 	/** What is in a folder, 1,000 entries at most. `null` when nothing is there. */
 	list(path?: string): Promise<{ entries: FolderEntry[]; truncated: boolean } | null>;
 	remove(path: string): Promise<void>;
-	/** An address to open in a browser. `asLocalhost`: for Next.js and webpack, whose development servers refuse other names. */
+	/**
+	 * An address to open in a browser. The first one of a server may take a minute, until its certificate is there.
+	 * `asLocalhost`: for Next.js and webpack, whose development servers refuse other names.
+	 */
 	url(port: number, options?: { asLocalhost?: boolean }): Promise<string>;
 	port(port: number, options?: { asLocalhost?: boolean }): Promise<SandboxPort>;
 	/** Lets it live for so long from now on, 24 hours after its start at most. */
@@ -170,6 +173,11 @@ export interface Sandboxes {
 /** An image may take ten minutes to load. After that the server gives up by itself. */
 const STARTING_MS = 11 * 60_000;
 const PAUSE_MS = 500;
+/** So long an address is asked for again, as often as the API says that its certificate is about to be there. */
+const CERTIFICATE_MS = 120_000;
+const ABOUT_TO_S = 30;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface RawRun {
 	sandbox_id: string;
@@ -283,10 +291,18 @@ export function sandboxesOf(caller: Caller): Sandboxes {
 			}
 		}
 		const port: Sandbox['port'] = async (number, options = {}) => {
-			const { url, address, key } = await api<SandboxPort>(caller, 'POST', `${path}/ports`, {
-				body: { port: number, as_localhost: options.asLocalhost }
-			});
-			return { url, address, key };
+			for (const until = Date.now() + CERTIFICATE_MS; ; ) {
+				try {
+					const { url, address, key } = await api<SandboxPort>(caller, 'POST', `${path}/ports`, {
+						body: { port: number, as_localhost: options.asLocalhost }
+					});
+					return { url, address, key };
+				} catch (error) {
+					const wait = isOxariumError(error, 'no_address') && Date.now() < until ? error.retryAfter : undefined;
+					if (!wait || wait > ABOUT_TO_S) throw error;
+					await pause(wait * 1000);
+				}
+			}
 		};
 		return {
 			id,
@@ -341,7 +357,7 @@ export function sandboxesOf(caller: Caller): Sandboxes {
 			});
 			const box = handle(record.id);
 			for (const until = Date.now() + STARTING_MS; record.state === 'starting' && Date.now() < until; ) {
-				await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+				await pause(PAUSE_MS);
 				record = await box.info();
 			}
 			if (record.state !== 'running') {

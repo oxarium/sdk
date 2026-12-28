@@ -14,6 +14,7 @@ export type ErrorCode =
 	| 'no_payment_connection'
 	| 'user_required'
 	| 'no_room'
+	| 'no_address'
 	| 'sandbox_ended'
 	| 'not_supported'
 	// Raised by the SDK itself:

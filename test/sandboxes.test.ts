@@ -141,6 +141,21 @@ describe('one that stays', () => {
 		expect(api.calls[6]!.body).toEqual({ port: 5173, as_localhost: true });
 	});
 
+	it('waits for the certificate of the first address, and not for one that comes much later', async () => {
+		const later = (wait: string) => {
+			const answer = problem(409, 'no_address', 'Its certificate is made.');
+			answer.headers.set('retry-after', wait);
+			return answer;
+		};
+		const address = { url: 'https://sbx-1.apps.example.com/?key=k', address: 'https://sbx-1.apps.example.com', key: 'k' };
+		const api = scripted(later('1'), json({ port: 3000, ...address }), later('900'), problem(409, 'no_address', 'None is left.'));
+		const box = api.sandboxes.get(BOX);
+		expect(await box.url(3000)).toBe(address.url);
+		await expect(box.url(3001)).rejects.toMatchObject({ code: 'no_address', retryAfter: 900 });
+		await expect(box.url(3002)).rejects.toMatchObject({ message: 'None is left.' });
+		expect(api.calls).toHaveLength(4);
+	});
+
 	it('says why it did not start', async () => {
 		const api = scripted(json(record('ended', { end: 'failed', detail: 'There is no such image.' }), 201));
 		await expect(api.sandboxes.create({ image: 'nope' })).rejects.toMatchObject({ code: 'sandbox_failed', message: 'There is no such image.' });
